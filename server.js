@@ -127,7 +127,7 @@ function onMessage(p, text) {
   else if (m.t === 'qcancel') { for (const k of [2, 4]) { const i = queues[k].indexOf(p); if (i >= 0) queues[k].splice(i, 1); } }
   else if (m.t === 'rpos' && p.room) {
     const out = { t: 'ppos', i: p.idx, x: num(m.x, 0, 6000, 0), y: num(m.y, 0, 4000, 0), f: m.f ? 1 : 0, hp: num(m.hp, 0, 1e9, 0) | 0, tm: num(m.tm, 0, 1e7, 0), dead: m.dead ? 1 : 0,
-      a: num(m.a, 0, 3, 0) | 0, ak: num(m.ak, -7, 7, 0), wk: str(m.wk, 12), wr: num(m.wr, 0, 400, 0) | 0, al: cleanAl(m.al) };
+      a: num(m.a, 0, 3, 0) | 0, ak: num(m.ak, -7, 7, 0), wk: str(m.wk, 12), wr: num(m.wr, 0, 400, 0) | 0, al: cleanAl(m.al), st: cleanAl(m.st) };
     for (const o of p.room.members) if (o && o !== p) sendJson(o, out);
   }
   else if (m.t === 'rel' && p.room && m.d && typeof m.d === 'object') {   // 같은 전투를 공유하기 위한 단순 중계 (to: 특정 인원 번호, 없으면 나머지 전원)
