@@ -13,6 +13,43 @@ const TICK_MS = 100;          // 상태 전송 주기
 const IDLE_MS = 15000;        // 이 시간 동안 메시지가 없으면 끊음
 const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 
+// ---------- 리더보드: 이 서버에서 레벨이 가장 높은 플레이어 Top5 (닉네임별 최고 레벨 기록, leaderboard.json 에 저장 — 호스팅이 디스크를 지우면 초기화될 수 있음)
+const LB_FILE = require('path').join(__dirname, 'leaderboard.json');
+let board = new Map();        // 닉네임 -> {n, lv, ti, at}
+let boardDirty = false;
+try { for (const e of JSON.parse(require('fs').readFileSync(LB_FILE, 'utf8'))) if (e && e.n) board.set(e.n, { n: String(e.n).slice(0, 12), lv: e.lv | 0, ti: String(e.ti || '').slice(0, 12), at: e.at || 0 }); } catch (e) { /* 처음이면 없음 */ }
+function lbRecord(p, lv, ti) {
+  if (!p.n || !(lv >= 1)) return;
+  const b = board.get(p.n);
+  if (!b) { board.set(p.n, { n: p.n, lv, ti: ti || '', at: Date.now() }); boardDirty = true; }
+  else { if (lv > b.lv) { b.lv = lv; b.at = Date.now(); boardDirty = true; } if (ti !== undefined && ti !== b.ti) { b.ti = ti; boardDirty = true; } }
+}
+function lbTop() {
+  const on = new Set([...players.values()].map(p => p.n));
+  return [...board.values()].sort((a, b) => b.lv - a.lv || a.at - b.at).slice(0, 5).map(b => ({ n: b.n, lv: b.lv, ti: b.ti, on: on.has(b.n) ? 1 : 0 }));
+}
+function lbSave() {
+  if (!boardDirty) return; boardDirty = false;
+  if (board.size > 200) { const keep = [...board.values()].sort((a, b) => b.lv - a.lv || a.at - b.at).slice(0, 100); board = new Map(keep.map(b => [b.n, b])); }
+  try { require('fs').writeFile(LB_FILE, JSON.stringify([...board.values()]), () => {}); } catch (e) { /* 저장 실패는 무시 */ }
+}
+setInterval(lbSave, 5000);
+
+// ---------- 채팅 검열 (욕설 → ###) / 도배 방지
+// 한글 음절은 같은 글자 반복(시이발), 글자 사이 숫자·기호(시1발, 씨.발)를 끼워 넣어도 잡는다. 띄어쓰기로 쪼갠 경우는 오탐을 줄이려고 잡지 않는다.
+const BAD_WORDS = ['시발','씨발','씨팔','시팔','씨빨','시빨','씨바','쓰발','병신','븅신','빙신','새끼','쌔끼','새키','쎄끼','좆','존나','존내','지랄','염병','옘병','엠창','엄창','느금','니미','니애미','니엄마','미친놈','미친년','개년','개놈','씹새','씹창','씹년','씹할','씹탱','걸레년','창녀','화냥',
+  'ㅅㅂ','ㅆㅂ','ㅂㅅ','ㅄ','ㅈㄹ','ㅈㄴ','ㅁㅊ','ㄲㅈ','ㅅㄲ','ㅆㅅㄲ',
+  'fuck','fuk','fck','shit','sh1t','bitch','asshole','cunt','nigger','nigga','whore','slut','motherfucker'];
+const SEP = '[^가-힣ㄱ-ㅎa-zA-Z\\s]*';
+const BAD_RE = BAD_WORDS.map(w => new RegExp([...w].map(c => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '+').join(SEP), 'gi'));
+function censor(t) {
+  t = String(t).replace(/(.)\1{4,}/gu, '$1$1$1$1');                // 같은 글자 5번 이상 반복은 4개로 (도배 완화)
+  for (let pass = 0; pass < 2; pass++) for (const re of BAD_RE) t = t.replace(re, '###');
+  return t.replace(/#{4,}/g, '###');                                 // ### 가 연달아 붙으면 하나로
+}
+const CHAT_CD = 3000;         // 채팅 후 3초간 다시 못 침
+const CHAT_MAX = 40;
+
 const players = new Map();    // id -> {sock, id, n, lv, ti, w, x, y, f, v, last, msgs, buf}
 let nextId = 1;
 
@@ -108,14 +145,25 @@ function onMessage(p, text) {
   if (++p.msgs > 40) return;                    // 초당 40개 초과는 무시 (tick에서 0으로 리셋)
   let m; try { m = JSON.parse(text); } catch (e) { return; }
   if (!m || typeof m !== 'object') return;
-  if (m.t === 'join') { p.n = str(m.n, 12) || '손님'; }
+  if (m.t === 'join') { p.n = str(m.n, 12) || '손님'; if (m.lv) lbRecord(p, num(m.lv, 1, 9999, 1) | 0, str(m.ti, 12)); }
   else if (m.t === 'pos') {
     p.x = num(m.x, 0, WORLD_W, p.x); p.y = num(m.y, 0, WORLD_H, p.y);
     p.f = m.f ? 1 : 0; p.w = num(m.w, 0, 20, 0) | 0; p.lv = num(m.lv, 1, 9999, 1) | 0;
     p.ti = str(m.ti, 12); p.dv = m.dv ? 1 : 0; p.v = true;
     if (m.n) p.n = str(m.n, 12) || p.n;
+    lbRecord(p, p.lv, p.ti);
   }
-  else if (m.t === 'away') { p.v = false; }
+  else if (m.t === 'away') { p.v = false; if (m.n) p.n = str(m.n, 12) || p.n; if (m.lv) lbRecord(p, num(m.lv, 1, 9999, 1) | 0, str(m.ti, 12)); }
+  else if (m.t === 'chat') {
+    const now = Date.now(), wait = CHAT_CD - (now - (p.chatAt || 0));
+    if (wait > 0) { sendJson(p, { t: 'chatno', w: wait }); return; }
+    let txt = str(m.m, 200).replace(/\s+/g, ' ').trim().slice(0, CHAT_MAX);
+    if (!txt) return;
+    p.chatAt = now; txt = censor(txt);
+    const out = { t: 'chat', id: p.id, n: p.n || '손님', lv: p.lv || 1, m: txt };
+    for (const o of players.values()) sendJson(o, out);
+  }
+  else if (m.t === 'lb') { p.lbOn = !!m.on; p.lbSent = null; }
   // ---- 무한 모드 2인큐 / 스쿼드(4인): 대기열에서 인원을 짝지어 주고, 방 안에서는 서로의 상태만 중계한다
   else if (m.t === 'q2' || m.t === 'q4') {
     p.v = false; if (p.room) leaveRoom(p);
@@ -175,6 +223,8 @@ setInterval(() => {
   const now = Date.now();
   for (const p of players.values()) { p.msgs = 0; if (now - p.last > IDLE_MS) drop(p); }
   const vis = [...players.values()].filter(p => p.v);
+  const lbJson = JSON.stringify(lbTop());
+  for (const p of players.values()) if (p.lbOn && p.lbSent !== lbJson) { p.lbSent = lbJson; sendJson(p, { t: 'lb', l: JSON.parse(lbJson) }); }
   for (const p of players.values()) {
     if (!p.v) { sendJson(p, { t: 'state', p: [], n: vis.length }); continue; }
     const list = vis.filter(o => o !== p && Math.hypot(o.x - p.x, o.y - p.y) < VIEW_R)

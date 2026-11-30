@@ -38,6 +38,7 @@
   #codeBtn{position:absolute;right:178px;bottom:8px;z-index:50;height:28px;padding:0 10px;background:#3c3c50;font-size:12px;opacity:.85}
   #codeModal{background:rgba(0,0,0,.75);z-index:61}
   #codeBox{position:absolute;left:300px;top:170px;width:360px;background:#14162a;border:2px solid #6a6aa0;border-radius:10px;padding:18px;box-sizing:border-box;color:#eee}
+  #chatIn{display:none;position:fixed;left:50%;bottom:10px;transform:translateX(-50%);width:min(520px,92vw);box-sizing:border-box;padding:9px 12px;font-size:16px;background:rgba(16,16,26,.96);color:#fff;border:2px solid #7ac;border-radius:8px;z-index:30}
   #codeIn{width:100%;box-sizing:border-box;padding:8px;font-size:16px;margin:8px 0;background:#10101a;color:#fff;border:1px solid #666;border-radius:6px}
   #bakBtn{position:absolute;right:8px;bottom:8px;z-index:50;height:28px;padding:0 10px;background:#3c3c50;font-size:12px;opacity:.85}
   #bakModal{background:rgba(0,0,0,.75);z-index:60}
@@ -136,6 +137,7 @@
 </div>
 
 <div id="rot">📱 화면을 가로로 돌려 주세요<br>(가로 모드에서 플레이할 수 있어요)</div>
+<input id="chatIn" type="text" maxlength="40" autocomplete="off" placeholder="채팅 (Enter 전송 / Esc 취소) — 보낸 뒤 3초간 쓸 수 없어요">
 <script>
 "use strict";
 // ============================================================ 기본
@@ -437,7 +439,7 @@ const g={mode:'STAGE',px:0,py:0,aim:0,mx:W/2,my:H/2,clock:0,attackCd:0,swingT:0,
   keys:{},mouseDown:false,paused:false,userPaused:false,regenActive:false,enemies:[],projs:[],texts:[],queue:[],curStage:0,
   tStep:0,dummyHits:0,movedDist:0,usedPotion:false,openedInv:false,dropLines:[],clearCoins:0,ending:false,
   passive:null,passives:[],choices:[],ally:null,allies:[],structs:[],souls:[],ss:[],pStun:0,qCd:0,demonOn:false,bombUsed:false,mine:false,mineFloor:0,cdE:0,cdR:0,dash:null,akFlash:0,sx:W/2,sy:H/2,deathFrom:null};
-const exitRect={x:W-120,y:134,w:108,h:30},tpRect={x:10,y:H-76,w:150,h:30};
+const exitRect={x:W-120,y:134,w:108,h:30},tpRect={x:10,y:H-76,w:150,h:30},lbRect={x:170,y:H-76,w:130,h:30},chRect={x:310,y:H-76,w:130,h:30};
 const btnRect={x:380,y:450,w:200,h:44},skipRect={x:W-190,y:100,w:170,h:34};
 const inRect=(r,x,y)=>x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h;
 
@@ -445,7 +447,7 @@ function resetCommon(){
   g.enemies=[];g.projs=[];g.texts=[];g.queue=[];g.keys={};
   g.px=AX+160;g.py=AY+AH/2;g.clock=10;g.lastCombat=0;g.regenAcc=0;g.invuln=0;g.attackCd=0;g.swingT=0;g.subCd=1;
   g.mouseDown=false;g.paused=false;g.userPaused=false;scene='game';
-  g.noPass=false;g.w3=false;g.w3Pot=0;g.passive=null;g.passives=[];g.choices=[];g.ally=null;g.pStun=0;g.qCd=0;g.demonOn=false;g.bombUsed=false;
+  g.noPass=false;g.w3=false;g.w3Pot=0;g.pCharge=0;g.passive=null;g.passives=[];g.choices=[];g.ally=null;g.pStun=0;g.qCd=0;g.demonOn=false;g.bombUsed=false;
   g.structs=[];g.gears=0;g.build=null;g.padStand=0;g.padT=0;g.scN=2;g.scT=0;g.thrustT=0;g.spinT=0;g.yj=0;g.yjHeat=0;g.refl=[];g.allies=[];g.souls=[];g.ss=[];g.cdE=0;g.cdR=0;g.dash=null;g.akFlash=0;g.deathFrom=null;g.alt=null;g.waves=null;g.eid=0;g.spec=false;g.gHits=[];g.gStun=0;g.guest=false;g.host=false;g.pmap=null;g.eps=[];g.marks=[];g.cut=null;g.shield=0;g.soul=0;g.storms=[];g.fx=[];g.later=[];g.pst=null;g.tf=null;g.warpReady=false;g.warpT=0;g.bowN=0;g.mc=0;
   setArena();
 }
@@ -553,6 +555,8 @@ function w3Tick(e,dt){
 // ---- 특수 일진 (2세계부터, 종류마다 스테이지당 20% 확률로 1~5명씩 추가 등장)
 const SPECIALS=['gun','anger','cyber','shield','smoke','chuuni'];   // 총잡이 / 분조장 / 사이버 일진 / 방패병 / 담배 일진 / 중2병 (종류마다 따로 20% 확률)
 const SPECIAL_P=.2;
+const SPECIALS3=['minor','healer','muscle'];   // 3세계에서만 추가로 나오는 특수 일진 (종류마다 20%, 1~5명) + 강태 5%
+const GANGTAE_P=.05;
 function makeSpecial(s,kind){
   const e=makeEnemy(s,false);e.dashy=false;e.canCombo=false;e.bat=false;e.sp=kind;
   if(kind==='gun'){   // 총잡이: 유저와 같은 AK47(연사) 사용, 체력은 약함
@@ -574,7 +578,31 @@ function makeSpecial(s,kind){
   else if(kind==='chuuni'){   // 중2병: 5초마다 자신이 보는 방향으로 흑염룡 발사 (맞으면 스턴)
     e.chuuni=true;e.name='중2병';e.shirt='#2a1a3a';e.dragonCd=2.5+Math.random()*2;
   }
+  else if(kind==='minor'){   // 촉법소년 (3세계): 10초마다 술병 투척 — 맞으면 200 피해 + 2초간 의지와 상관없이 적에게 돌진
+    e.minor=true;e.name='촉법소년';e.shirt='#d0a030';e.bottleCd=3+Math.random()*4;
+  }
+  else if(kind==='healer'){   // 쫄보힐러 (3세계): 뒤로 빠져서 5초마다 무작위 방향으로 느린 빵 — 일진이 맞으면 500 회복, 플레이어는 300 피해
+    e.healer=true;e.name='쫄보힐러';e.shirt='#f0e0b0';e.maxHp=e.hp=Math.floor(e.maxHp*.6);e.breadCd=2+Math.random()*3;e.dir=Math.random()<.5?1:-1;
+  }
+  else if(kind==='muscle'){   // 보디빌더 (3세계): 덩치 크고 공격력 3배, 체력 1/3
+    e.name='보디빌더';e.shirt='#c05a30';e.big=.78;e.r=27;e.maxHp=e.hp=Math.max(1,Math.floor(e.maxHp/3));e.dmg=e.dmg*3;
+  }
+  else if(kind==='gangtae'){   // 돌아온 일진대장 강태 (3세계, 5%, 보스 아님): 체력 5000, 한 대에 50, 이속은 일반보다 약간 느림
+    e.name='돌아온 일진대장 강태';e.shirt='#9620a0';e.hair='#f0f0f0';e.big=.7;e.r=25;e.maxHp=e.hp=5000;e.dmg=50;e.speed=Math.floor(e.speed*.85);
+  }
   return e;
+}
+function minorAI(e,dt){   // 촉법소년: 술병
+  e.bottleCd-=dt;
+  if(e.bottleCd<=0&&Math.hypot(g.px-e.x,g.py-e.y)<700){e.bottleCd=10;e.atkAnim=.2;const a=Math.atan2(g.py-e.y,g.px-e.x);g.eps.push({x:e.x+Math.cos(a)*24,y:e.y+Math.sin(a)*24,vx:Math.cos(a)*430,vy:Math.sin(a)*430,dmg:200,fixed:true,charge:2,bottle:true,r:10,life:2.6,c:'#3aa86a'});ftext(e.x,e.y-70,'술병 투척!','#7aff9a',16);}
+}
+function healerAI(e,dt,dx,dy,d,sp){   // 쫄보힐러: 플레이어가 오면 뒤로 빠지고 5초마다 무작위 방향으로 빵
+  const want=360,ux=dx/d,uy=dy/d;
+  if(d<want){e.x=clamp(e.x-ux*sp*1.15*dt,B.x0+20,B.x1-20);e.y=clamp(e.y-uy*sp*1.15*dt,B.y0+20,B.y1-20);}
+  else if(d>want+160){e.x+=ux*sp*.6*dt;e.y+=uy*sp*.6*dt;}
+  else{e.x=clamp(e.x+-uy*e.dir*sp*.3*dt,B.x0+20,B.x1-20);e.y=clamp(e.y+ux*e.dir*sp*.3*dt,B.y0+20,B.y1-20);}
+  e.breadCd-=dt;
+  if(e.breadCd<=0){e.breadCd=5;e.atkAnim=.2;const a=Math.random()*Math.PI*2;g.eps.push({x:e.x+Math.cos(a)*24,y:e.y+Math.sin(a)*24,vx:Math.cos(a)*150,vy:Math.sin(a)*150,dmg:300,fixed:true,bread:true,from:e,r:14,life:7,c:'#e8c070'});ftext(e.x,e.y-70,'빵 투척!','#ffe0a0',16);}
 }
 function cyberAI(e,dt,dx,dy,d,sp){
   e.aim=Math.atan2(dy,dx);e.gunCd-=dt;
@@ -610,6 +638,8 @@ function startW2(k,w3){
   const s=g.curStage,boss=k%5===0,mid=k%3===0,n=w2Count(k);
   for(let i=0;i<n;i++)g.queue.push(makeEnemy(s,false));
   for(const kind of SPECIALS)if(Math.random()<SPECIAL_P){const c=1+rnd(5);for(let i=0;i<c;i++)g.queue.splice(rnd(g.queue.length+1),0,makeSpecial(s,kind));}
+  if(w3){for(const kind of SPECIALS3)if(Math.random()<SPECIAL_P){const c=1+rnd(5);for(let i=0;i<c;i++)g.queue.splice(rnd(g.queue.length+1),0,makeSpecial(s,kind));}
+    if(Math.random()<GANGTAE_P)g.queue.splice(rnd(g.queue.length+1),0,makeSpecial(s,'gangtae'));}
   if(mid){const e=makeEnemy(s,false);e.mid=true;e.bat=true;e.name=(w3?W3_MID:W2_MID)[(k/3-1)%3|0];e.maxHp=e.hp=e.maxHp*6;e.dmg=Math.floor(e.dmg*1.5);e.r=22;e.reach=34;e.shirt='#7a1a3a';e.dashy=false;e.canCombo=false;g.queue.splice(Math.floor(n/2),0,e);}
   if(boss){
     const L=w3?W3_BOSS:W2_BOSS,bi=(k/5-1)%L.length|0,d=L[bi],e=makeEnemy(s,true);
@@ -741,7 +771,7 @@ function w2Clear(luck){
   giveMain(rollGrade(50,luck));
   if(boss){giveMain(rollGrade(60,luck));giveMain(rollGrade(60,luck));dropLine('★ '+(g.w3?'3':'2')+'세계 보스 '+((!g.w3&&k===30)?'흑화 종현이 (50%)':(g.w3?W3_BOSS:W2_BOSS)[(k/5-1)%(g.w3?W3_BOSS:W2_BOSS).length|0].n)+' 토벌 완료!','#ff9bff');}
   else if(mid)giveMain(rollGrade(55,luck));
-  if(g.w3)w3Next=Math.max(w3Next,k+1);else w2Next=Math.max(w2Next,k+1);
+  if(g.w3)w3Next=Math.max(w3Next,k+1);else w2Next=Math.min(30,Math.max(w2Next,k+1));
   if(!g.w3&&k===30&&!world3Open){world3Open=true;w3Next=1;dropLine('★ 3세계 오픈! 마을 2세계 옆 [3세계] 건물에서 도전하세요.','#ff9bff');}
   if(luck)dropLine('행운 효과 적용!','#78ffb4');
   P.luckActive=false;P.powerTime=0;
@@ -787,8 +817,9 @@ function updateEps(dt){
   if(g.guest){g.eps=g.eps.filter(p=>{p.x+=p.vx*dt;p.y+=p.vy*dt;p.life-=dt;return p.life>0;});for(const m of g.marks){m.t-=dt;if(m.t<=0&&!m.done){m.done=true;m.fl=.25;}if(m.done)m.fl-=dt;}g.marks=g.marks.filter(m=>!m.done||m.fl>0);return;}
   const am=g.host?aliveMates():[];
   g.eps=g.eps.filter(p=>{p.x+=p.vx*dt;p.y+=p.vy*dt;p.life-=dt;
+    if(p.bread){for(const t of g.enemies)if(t!==p.from&&!t.dummy&&t.hp>0&&Math.hypot(p.x-t.x,p.y-t.y)<t.r+(p.r||6)){t.hp=Math.min(t.maxHp,t.hp+500);ftext(t.x,t.y-70,'+500 회복','#7aff9a',18);return false;}}
     for(const m of am)if(Math.hypot(p.x-m.x,p.y-m.y)<PR+(p.r||6)){hitMate(m,p.dmg,p.fixed);if(p.stun)m.stun=Math.max(m.stun||0,p.stunT||1.5);return false;}
-    if(!g.spec&&Math.hypot(p.x-g.px,p.y-g.py)<PR+(p.r||6)){hurtPlayer(p.dmg,p.fixed);if(p.stun){g.pStun=Math.max(g.pStun,p.stunT||1.5);ftext(g.px,g.py-70,'스턴!','#c070ff',22);}return false;}
+    if(!g.spec&&Math.hypot(p.x-g.px,p.y-g.py)<PR+(p.r||6)){hurtPlayer(p.dmg,p.fixed);if(p.charge){g.pCharge=p.charge;g.dash=null;ftext(g.px,g.py-70,'강제 돌진!','#7aff9a',22);}if(p.stun){g.pStun=Math.max(g.pStun,p.stunT||1.5);ftext(g.px,g.py-70,'스턴!','#c070ff',22);}return false;}
     return p.life>0&&p.x>B.x0-30&&p.x<B.x1+30&&p.y>B.y0-30&&p.y<B.y1+30;});
   for(const m of g.marks){m.t-=dt;if(m.t<=0&&!m.done){m.done=true;m.fl=.25;if(!g.spec&&Math.hypot(g.px-m.x,g.py-m.y)<m.r+PR*.5){hurtPlayer(m.dmg,m.fixed);if(m.stun){g.pStun=Math.max(g.pStun,m.stun);ftext(g.px,g.py-70,'감전!','#fff060',22);}}for(const q of am)if(Math.hypot(q.x-m.x,q.y-m.y)<m.r+PR*.5)hitMate(q,m.dmg,m.fixed);}if(m.done)m.fl-=dt;}
   g.marks=g.marks.filter(m=>!m.done||m.fl>0);
@@ -1103,10 +1134,11 @@ function wpHit(e,dmg,tag,c,w){   // 무기별 패시브 (기본 공격이 적중
 }
 // ---- 언데드 낫: 영혼 흡수 / 아군 소환
 const ALLY_CAP=6,SP_KINDS=['gun','cyber','anger'];
+const rec0=e=>!!e.sp&&!['minor','healer','muscle','gangtae'].includes(e.sp);   // 3세계 신규 특수 일진은 영혼 흡수 시 일반 영혼 취급
 function absorbSoul(e){
   if(e.boss||e.ally||Math.random()>=.3)return;
-  const rec={name:e.sp?'일진':e.name,shirt:e.sp?'#96969f':e.shirt,hair:e.hair,bat:!e.sp&&!!e.bat,s:e.s||g.curStage,dmg:e.dmg,sp:e.sp||null};
-  if(e.sp&&Math.random()>=.7){g.ss.push(rec);ftext(e.x,e.y-90,'특수 영혼 흡수!','#ff80ff',20);}
+  const rec={name:rec0(e)?'일진':e.name,shirt:rec0(e)?'#96969f':e.shirt,hair:e.hair,bat:!rec0(e)&&!!e.bat,s:e.s||g.curStage,dmg:e.dmg,sp:rec0(e)?e.sp:null};
+  if(rec.sp&&Math.random()>=.7){g.ss.push(rec);ftext(e.x,e.y-90,'특수 영혼 흡수!','#ff80ff',20);}
   else{g.souls.push(rec);ftext(e.x,e.y-90,'영혼 흡수!','#a0e8ff',18);}
 }
 function allyBase(){const s=g.alt==='inf'?30+2*(P.level||1):g.curStage||1;return s;}
@@ -1457,7 +1489,8 @@ function enemyStep(e,dt){
       if(e.jh)jhAI(e,dt);
       if(W3_SK[e.skill])w3Tick(e,dt);
       if(e.chuuni){e.dragonCd-=dt;if(e.dragonCd<=0){e.dragonCd=5;const a=Math.atan2(dy,dx);g.eps.push({x:e.x+Math.cos(a)*30,y:e.y+Math.sin(a)*30,vx:Math.cos(a)*400,vy:Math.sin(a)*400,dmg:Math.max(1,Math.floor(e.dmg*.5)),stun:true,dragon:true,r:18,life:3,c:'#7a20c0'});e.atkAnim=.3;ftext(e.x,e.y-70,'흑염룡이여, 깨어나라!','#c070ff',16);}}
-      if(e.gun){gunAI(e,dt,dx,dy,d,sp);}else if(e.cyber){cyberAI(e,dt,dx,dy,d,sp);}else{
+      if(e.minor)minorAI(e,dt);
+      if(e.gun){gunAI(e,dt,dx,dy,d,sp);}else if(e.cyber){cyberAI(e,dt,dx,dy,d,sp);}else if(e.healer){healerAI(e,dt,dx,dy,d,sp);}else{
       if(e.jh){e.dashCd-=dt;if(e.dashCd<=0){e.dashT=.5;e.dashCd=6;ftext(e.x,e.y-70,'돌진!','#ffb040',18);}if(e.dashT>0){e.dashT-=dt;sp=e.speed*3.2;}}
       else if(e.boss){e.dashCd-=dt;if(e.dashCd<=0){e.dashT=.5;e.dashCd=3.5;}if(e.dashT>0){e.dashT-=dt;sp=e.speed*3.2;}}
       else if(e.dashy){
@@ -1481,7 +1514,7 @@ function coGuestAlive(){return !!(g.inf&&g.inf.co&&g.host&&aliveMates().length);
 function updateEnemies(dt){
   const am=g.host&&g.inf&&g.inf.co?aliveMates():[],co=am.length>0,cands=allyCands();
   for(const e of g.enemies){
-    if(cands.length&&!e.gun&&!e.cyber&&!e.q&&!e.dummy){   // 아주 가끔 아군을 노린다 (아군이 죽으면 다시 플레이어)
+    if(cands.length&&!e.gun&&!e.cyber&&!e.healer&&!e.q&&!e.dummy){   // 아주 가끔 아군을 노린다 (아군이 죽으면 다시 플레이어)
       e.atT=(e.atT||0)-dt;
       if(e.allyT&&(e.allyT.hp<=0||!cands.includes(e.allyT)||e.atT<-8))e.allyT=null;
       else if(!e.allyT&&e.atT<=0){e.atT=3;if(Math.random()<.06){e.allyT=cands[rnd(cands.length)];e.atT=0;}}
@@ -1533,6 +1566,7 @@ function updateGame(dt){
   const k=(stunned||g.dash||g.spec)?{}:g.keys;let dx=0,dy=0;
   if(k.KeyA||k.ArrowLeft)dx--;if(k.KeyD||k.ArrowRight)dx++;if(k.KeyW||k.ArrowUp)dy--;if(k.KeyS||k.ArrowDown)dy++;
   if(!dx&&!dy&&MOB.mag>.2&&!stunned&&!g.dash&&!g.spec){dx=MOB.jx;dy=MOB.jy;}
+  if(g.pCharge>0&&!stunned&&!g.spec){g.pCharge-=dt;let tg=null,bd=1e9;for(const e of g.enemies){if(e.dummy||e.hp<=0)continue;const q=Math.hypot(e.x-g.px,e.y-g.py);if(q<bd){bd=q;tg=e;}}if(tg&&bd>8){const l=bd,sp=pSpeed()*2.2*dt;g.px+=(tg.x-g.px)/l*sp;g.py+=(tg.y-g.py)/l*sp;g.wheelRot+=sp/26;}dx=0;dy=0;}
   if(dx||dy){const l=Math.hypot(dx,dy),sp=pSpeed()*dt;g.px+=dx/l*sp;g.py+=dy/l*sp;g.wheelRot+=sp/26;g.movedDist+=sp;}
   fixPlayer();
   if(g.mode==='VILLAGE')updateCam();else if(g.inf&&g.inf.squad&&g.alt==='inf')updateCamSq();
@@ -1789,13 +1823,14 @@ function drawPlayerSprite(){
   }
   if(g.dash)ln(g.px,g.py-6,g.px-Math.cos(g.aim)*60,g.py-6-Math.sin(g.aim)*60,10,'rgba(255,215,90,.5)');
   txt(P.name,g.px,g.py-48,13,'#fff',true,'center');
+  if(g.mode==='VILLAGE'&&NET.id!=null){const b=NET.bub.get(NET.id);if(b&&performance.now()-b.t<6000)bubbleAt(g.px,g.py-92,b.m);}
   if(g.pStun>0&&!g.build)txt('STUN '+Math.ceil(g.pStun),g.px,g.py-66,14,'#8cf',true,'center');
   if(g.demonOn)txt('악마의 계약',g.px,g.py-80,13,'#ff6080',true,'center');
 }
 function drawEnemy(e){
-  const s=e.boss?.9:.5,right=e.ally?(e.fx!==undefined?e.fx:g.px>e.x):g.px>e.x;
+  const s=e.boss?.9:(e.big||.5),right=e.ally?(e.fx!==undefined?e.fx:g.px>e.x):g.px>e.x;
   if(e.q){const p=.5+.5*Math.sin(g.clock*4);circ(e.x,e.y+10,72+p*8,'rgba(140,0,200,.22)');circ(e.x,e.y+10,48+p*6,'rgba(200,60,255,.18)');}
-  fighter(e.x,e.y+(e.boss?52:30),s,e.hitFlash>0?'#fff':e.shirt,e.hair,e.atkAnim>0?2:0,right,e.boss);
+  fighter(e.x,e.y+(e.boss?52:e.big?30+(e.big-.5)*80:30),s,e.hitFlash>0?'#fff':e.shirt,e.hair,e.atkAnim>0?2:0,right,e.boss);
   if(e.jh){const d=right?1:-1,ey=e.y+52-123*s;for(const ox of [4,10]){const ex=e.x+d*ox*s;circ(ex,ey,5,'rgba(255,0,0,.35)');circ(ex,ey,2.6,'#ff1010');}}   // 흑화: 빨간 눈
   if(e.wp)drawBossWeapon(e,right);
   if(e.gun){const ca=Math.cos(e.aim),sa=Math.sin(e.aim),gx=e.x+ca*10,gy=e.y+4+sa*10;ln(gx,gy,gx+ca*34,gy+sa*34,6,'#3c3c46');ln(gx+ca*8,gy+sa*8,gx+ca*15,gy+sa*15+6,4,'#6a5238');if(e.atkAnim>0)circ(gx+ca*40,gy+sa*40,6,'rgba(255,220,100,.9)');}
@@ -1840,6 +1875,8 @@ function drawEps(){
   }
   for(const p of g.eps){
     if(p.dragon){const T=g.clock;ln(p.x-p.vx*.12,p.y-p.vy*.12,p.x,p.y,16,'rgba(90,10,140,.55)');ln(p.x-p.vx*.07,p.y-p.vy*.07,p.x,p.y,9,'rgba(160,60,255,.7)');circ(p.x,p.y,16+Math.sin(T*14)*2,'#1a0828');circ(p.x,p.y,10,'#7a20c0');circ(p.x+4,p.y-4,3,'#ff3050');circ(p.x+4,p.y+3,3,'#ff3050');continue;}
+    if(p.bottle){ctx.save();ctx.translate(p.x,p.y);ctx.rotate(g.clock*14);ctx.fillStyle='#2e8a54';ctx.fillRect(-4,-9,8,14);ctx.fillRect(-2,-15,4,7);ctx.fillStyle='#bff';ctx.fillRect(-2,-6,2,8);ctx.restore();continue;}
+    if(p.bread){circ(p.x,p.y,13,'#b8863c');circ(p.x,p.y,10,'#e8c070');circ(p.x-3,p.y-3,3,'#fff0c0');continue;}
     ln(p.x-p.vx*.03,p.y-p.vy*.03,p.x,p.y,5,p.c);circ(p.x,p.y,5,'#fff');}
 }
 function drawW2Bg(){
@@ -2311,6 +2348,9 @@ function drawVillageHud(){
   drawNetStatus();
   if(g.regenActive)txt('♥ 자동회복 중',720,60,11,'#6eff8c',false);
   rrect(tpRect.x,tpRect.y,tpRect.w,tpRect.h,10,'rgba(60,64,96,.92)','#aab4e0');txt('텔레포트 [T]',tpRect.x+tpRect.w/2,tpRect.y+21,15,'#fff',true,'center');
+  rrect(lbRect.x,lbRect.y,lbRect.w,lbRect.h,10,'rgba(96,78,40,.92)','#e8c870');txt('🏆 리더보드 [L]',lbRect.x+lbRect.w/2,lbRect.y+21,15,'#fff',true,'center');
+  {const cd=Math.max(0,Math.ceil((NET.chatNext-performance.now())/1000));rrect(chRect.x,chRect.y,chRect.w,chRect.h,10,cd>0?'rgba(70,70,76,.92)':'rgba(40,86,70,.92)','#8ee0c0');txt(cd>0?'💬 '+cd+'초 후 가능':'💬 채팅 [C]',chRect.x+chRect.w/2,chRect.y+21,15,'#fff',true,'center');}
+  drawChatLog();
   if(!MOB.on)txt('WASD 이동 | E 건물 입장 | T 텔레포트 | 마우스+클릭/Space 공격 | I 인벤토리 | 1·2·3 포션 | P 일시정지',16,H-8,12,'#c8c8dc',false);
   const wsk=wSkill();
   if(wsk&&wsk!=='caduceus'){const rn={judge:'심판 스턴',farmer:'돌 투척',fist:'전체 스턴',ak:'넉백탄',mace:'잔해 폭발',...WP_RN}[wsk];txt((wsk==='farmer'?'[E] 돌진 '+cdTxt(g.cdE)+'    ':'')+(wsk==='mace'?'[Space] 차징 '+(g.mc||0).toFixed(1)+'/7s    ':'')+wpHudTxt(wsk)+'[R] '+rn+' '+cdTxt(g.cdR),16,H-26,14,'#96dcff',true);}
@@ -2388,7 +2428,7 @@ const TITLES=[
   {id:'demonking',name:'이제 누가 마왕이지?',desc:'마탑 15층을 클리어한다.',grad:['#c25bff','#ff3b7a'],bg:'#140a24',got:()=>towerNext>15},
   {id:'firstranker',name:'퍼스트랭커',desc:'서버 최초 랭커가 되세요!',grad:['#ff3b3b','#ff9a1a','#ffe83b','#3bdc5a','#3b9bff','#8a4bff','#ff4bd2'],bg:'#12121c',got:()=>!!P.firstRanker},
   {id:'miner',name:'채굴꾼',desc:'광산 20층을 클리어한다.',grad:['#b08a5a','#ffd27a'],bg:'#1e1610',got:()=>mineNext>20},
-  {id:'boss',name:'보스',desc:'2세계 30스테이지를 클리어한다.',grad:['#ff2a6a','#7a00ff'],bg:'#140818',got:()=>w2Next>30},
+  {id:'boss',name:'보스',desc:'2세계 30스테이지를 클리어한다.',grad:['#ff2a6a','#7a00ff'],bg:'#140818',got:()=>world3Open},
   {id:'rookie',name:'새내기',desc:'스테이지 5를 클리어한다.',grad:['#9fe08a','#4fc3a1'],bg:'#101c18',got:()=>maxCleared>=5},
   {id:'bully',name:'불량 퇴치',desc:'스테이지 10을 클리어한다.',grad:['#ff9a5a','#ff5a5a'],bg:'#1c1214',got:()=>maxCleared>=10},
   {id:'cave',name:'지하 탐험가',desc:'광산 10층을 클리어한다.',grad:['#9aa0b0','#6a7a9a'],bg:'#14161c',got:()=>mineNext>10},
@@ -2492,7 +2532,7 @@ $('invClose').onclick=closeInventory;
 // ---- 건물 메뉴 (상점 / 대장간 / 도박장 / 스테이지 / 광산)
 const BTABS={shop:[['shop','상점'],['inv','인벤토리'],['title','칭호']],forge:[['forge','대장간'],['inv','인벤토리'],['title','칭호']],casino:[['casino','도박장'],['title','칭호']],
   dungeon:[['stage','스테이지'],['inf','무한 모드'],['inv','인벤토리'],['title','칭호']],mine:[['mine','광산'],['inv','인벤토리'],['title','칭호']],
-  raid:[['raid','던전'],['inv','인벤토리'],['title','칭호']],tower:[['tower','마탑'],['inv','인벤토리'],['title','칭호']],world2:[['w2','2세계'],['inv','인벤토리'],['title','칭호']],world3:[['w3','3세계'],['inv','인벤토리'],['title','칭호']],tp:[['tp','텔레포트'],['title','칭호']]};
+  raid:[['raid','던전'],['inv','인벤토리'],['title','칭호']],tower:[['tower','마탑'],['inv','인벤토리'],['title','칭호']],world2:[['w2','2세계'],['inv','인벤토리'],['title','칭호']],world3:[['w3','3세계'],['inv','인벤토리'],['title','칭호']],tp:[['tp','텔레포트'],['title','칭호']],lb:[['lb','리더보드'],['title','칭호']]};
 let bld=null,townTab='shop';
 function enterBuilding(b){
   if(isLocked(b)){banner(b.id==='world2'?'2세계는 스테이지 30에서 ???를 만나면 열립니다!':b.id==='world3'?'3세계는 2세계 30스테이지의 흑화 종현이를 쓰러뜨리면 열립니다!':b.name+'은(는) 스테이지 '+b.lock+'를 클리어하면 이용할 수 있어요!','#ffb0b0');return;}
@@ -2501,7 +2541,7 @@ function enterBuilding(b){
   bld=b.id;townTab=BTABS[bld][0][0];scene='town';g.keys={};g.mouseDown=false;
   $('tmsg').textContent='';renderTown();$('town').style.display='block';
 }
-function exitBuilding(){if(NET.q==='wait'||NET.q==='wait4'){try{NET.ws.send(JSON.stringify({t:'qcancel'}));}catch(e){}NET.q=null;}$('town').style.display='none';scene='game';g.keys={};g.mouseDown=false;saveGame();}
+function exitBuilding(){lbWatch(false);if(NET.q==='wait'||NET.q==='wait4'){try{NET.ws.send(JSON.stringify({t:'qcancel'}));}catch(e){}NET.q=null;}$('town').style.display='none';scene='game';g.keys={};g.mouseDown=false;saveGame();}
 function say(s){$('tmsg').textContent=s;}
 function act(s){say(s);renderTown();}
 const costText=(mats,coin)=>{
@@ -2511,7 +2551,7 @@ const costText=(mats,coin)=>{
 };
 function renderTown(){
   saveGame();
-  const bn=bld==='tp'?'텔레포트':bById(bld).name;
+  const bn=bld==='tp'?'텔레포트':bld==='lb'?'리더보드':bById(bld).name;
   $('ttop').innerHTML=P.name+' ['+pTitle()+'] &nbsp; Lv.'+P.level+(P.titleEq?' '+titleHTML(P.titleEq):'')+' &nbsp; HP '+P.hp+'/'+maxHp()+' &nbsp; <span style="color:#ffd24a">코인 '+P.coins+'</span> &nbsp; 휠체어 Lv.'+P.wheelLevel+' &nbsp; <b style="color:#96ffc8">['+bn+']</b>';
   const go=$('goBtn');
   if(bld==='dungeon'){go.style.display=townTab==='inf'?'none':'';go.textContent='스테이지 '+stage+(stage%5===0?' (BOSS)':'')+' 출발 ▶';}
@@ -2524,7 +2564,7 @@ function renderTown(){
   BTABS[bld].forEach(([k,n])=>{const b=el('button',townTab===k?'on':'',n);b.onclick=()=>{townTab=k;renderTown();};tabs.appendChild(b);});
   const body=$('tbody'),v=body.scrollTop;body.innerHTML='';
   if(townTab==='shop')buildShop(body);else if(townTab==='forge')buildForge(body);else if(townTab==='casino')buildCasino(body);
-  else if(townTab==='stage')buildStage(body);else if(townTab==='inf')buildInf(body);else if(townTab==='mine')buildMine(body);else if(townTab==='raid')buildRaid(body);else if(townTab==='tower')buildTower(body);else if(townTab==='w2')buildW2(body);else if(townTab==='w3')buildW3(body);else if(townTab==='tp')buildTp(body);else if(townTab==='title')buildTitles(body);else renderInv(body,say,renderTown);
+  else if(townTab==='stage')buildStage(body);else if(townTab==='inf')buildInf(body);else if(townTab==='mine')buildMine(body);else if(townTab==='raid')buildRaid(body);else if(townTab==='tower')buildTower(body);else if(townTab==='w2')buildW2(body);else if(townTab==='w3')buildW3(body);else if(townTab==='tp')buildTp(body);else if(townTab==='lb')buildLb(body);else if(townTab==='title')buildTitles(body);else renderInv(body,say,renderTown);
   body.scrollTop=v;
 }
 function buildInf(b){
@@ -2628,6 +2668,62 @@ function openTeleport(){
   if(g.mode!=='VILLAGE'||scene!=='game'||g.paused||g.userPaused)return;
   bld='tp';townTab='tp';scene='town';g.keys={};g.mouseDown=false;
   $('tmsg').textContent='';renderTown();$('town').style.display='block';
+}
+// ---- 리더보드 (서버 전체 레벨 Top5, 실시간)
+const esc=t=>String(t==null?'':t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function lbWatch(on){NET.lbOn=!!on;try{if(NET.on&&NET.ws&&NET.ws.readyState===1)NET.ws.send(JSON.stringify({t:'lb',on:on?1:0}));}catch(e){}}
+function openLeaderboard(){
+  if(g.mode!=='VILLAGE'||scene!=='game'||g.paused||g.userPaused)return;
+  bld='lb';townTab='lb';scene='town';g.keys={};g.mouseDown=false;
+  $('tmsg').textContent='';NET.lb=NET.lb||null;renderTown();$('town').style.display='block';lbWatch(true);
+}
+function buildLb(b){
+  b.appendChild(sec('🏆 리더보드 — 이 서버 레벨 TOP 5 (실시간)'));
+  if(!SERVER_URL){b.appendChild(line('온라인 서버가 설정되어 있지 않아 리더보드를 볼 수 없습니다.'));return;}
+  if(!NET.on){b.appendChild(line('서버에 연결 중이거나 연결이 끊겼습니다… 잠시 후 자동으로 표시됩니다.'));return;}
+  if(!NET.lb){b.appendChild(line('불러오는 중…'));return;}
+  if(!NET.lb.length){b.appendChild(line('아직 기록이 없습니다.'));return;}
+  const medal=['🥇','🥈','🥉','4위','5위'];
+  NET.lb.forEach((e,i)=>{
+    const me=e.n===P.name;
+    b.appendChild(rowEl('<b style="font-size:18px">'+medal[i]+'</b> &nbsp; <b'+(me?' style="color:#ffd24a"':'')+'>'+esc(e.n)+'</b>'+(me?' <span style="color:#ffd24a">(나)</span>':'')+(e.ti?' &nbsp;'+(titleDef(e.ti)?titleHTML(e.ti):''):'')+' &nbsp; <span style="color:#9fe8ff">Lv.'+e.lv+'</span> &nbsp; '+(e.on?'<span style="color:#7aff9a">● 접속 중</span>':'<span style="color:#888">○ 오프라인</span>'),null,false));
+  });
+  b.appendChild(line('<span style="color:#999">같은 닉네임은 최고 레벨 기준으로 한 번만 표시됩니다.</span>'));
+}
+// ---- 온라인 채팅 (서버가 욕설을 ###로 검열하고, 보낸 뒤 3초간 다시 못 침)
+const CHAT_CD=3000;
+function chatIn(){return $('chatIn');}
+function chatOpen(){
+  if(g.mode!=='VILLAGE'||scene!=='game'||g.paused||g.userPaused)return;
+  if(!SERVER_URL||!NET.on){banner('온라인 서버에 연결되어 있지 않아 채팅할 수 없습니다.','#ffb080');return;}
+  const wait=NET.chatNext-performance.now();if(wait>0){banner('채팅은 '+Math.ceil(wait/1000)+'초 뒤에 다시 칠 수 있어요.','#ffd080');return;}
+  g.keys={};g.mouseDown=false;const i=chatIn();i.value='';i.style.display='block';setTimeout(()=>{try{i.focus();}catch(e){}},30);
+}
+function chatClose(){const i=chatIn();i.style.display='none';try{i.blur();}catch(e){}}
+function chatSend(){
+  const i=chatIn(),t=i.value.replace(/\s+/g,' ').trim().slice(0,40);chatClose();
+  if(!t)return;
+  if(performance.now()<NET.chatNext||!NET.on||!NET.ws||NET.ws.readyState!==1)return;
+  try{NET.ws.send(JSON.stringify({t:'chat',m:t}));NET.chatNext=performance.now()+CHAT_CD;}catch(e){}
+}
+chatIn().addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Enter'&&!e.isComposing)chatSend();else if(e.key==='Escape')chatClose();});
+chatIn().addEventListener('keyup',e=>e.stopPropagation());
+function bubbleAt(x,y,m){
+  const t=m.length>26?m.slice(0,25)+'…':m;ctx.font='13px '+FONT;const w=Math.max(30,ctx.measureText(t).width+16);
+  rrect(x-w/2,y-17,w,23,9,'rgba(255,255,255,.93)','#8890a8');txt(t,x,y,13,'#151520',false,'center');
+}
+function drawChatLog(){
+  const now=performance.now(),open=chatIn().style.display==='block';
+  const L=NET.chat.filter(c=>open||now-c.t<15000).slice(open?-10:-6);
+  if(!L.length)return;
+  const y0=H-88-(L.length-1)*17;ctx.save();
+  for(let i=0;i<L.length;i++){
+    const c=L[i],a=open?1:Math.max(0,Math.min(1,(15000-(now-c.t))/3000)),s='['+c.n+' Lv.'+c.lv+'] '+c.m;
+    ctx.globalAlpha=a;ctx.font='13px '+FONT;const w=Math.min(520,ctx.measureText(s).width+12);
+    ctx.fillStyle='rgba(8,10,20,.62)';ctx.fillRect(10,y0+i*17-13,w,17);
+    txt(s,16,y0+i*17,13,c.n===P.name?'#ffe8a0':'#e8f0ff',false);
+  }
+  ctx.restore();
 }
 function teleportTo(name,x,y){
   $('town').style.display='none';scene='game';g.keys={};g.mouseDown=false;
@@ -2774,8 +2870,8 @@ function codeSubmit(){
     try{saveGame();}catch(e){}
   }else if(c==='개발자스테이지스킵'){
     if(!P||!P.bag){m.style.color='#f88';m.textContent='먼저 게임을 시작(START)한 뒤 입력하세요.';return;}
-    if(world3Open&&w2Next>30){m.style.color='#ff8';m.textContent='이미 2세계 30스테이지를 클리어한 상태입니다. (3세계 오픈됨)';return;}
-    world2Open=true;maxCleared=Math.max(maxCleared,30);stage=Math.max(stage,31);w2Next=Math.max(w2Next,31);if(!world3Open){world3Open=true;w3Next=1;}
+    if(world3Open){m.style.color='#ff8';m.textContent='이미 2세계 30스테이지를 클리어한 상태입니다. (3세계 오픈됨)';return;}
+    world2Open=true;maxCleared=Math.max(maxCleared,30);stage=Math.max(stage,31);w2Next=Math.max(w2Next,30);if(!world3Open){world3Open=true;w3Next=1;}
     m.style.color='#8f8';m.textContent='스테이지 스킵! 2세계 30스테이지(흑화 종현이)를 클리어 처리했습니다. 3세계가 열렸어요.';
     try{saveGame();checkTitles();}catch(e){}
   }else if(c==='민건이형'||c==='민건이형이야'){
@@ -2827,7 +2923,7 @@ function loadGame(name){
   const d=readSave(name);if(!d)return false;
   P=Object.assign(newPlayer(name),d.P);P.name=name;if(P.potions&&P.potions[1]>LUCK_MAX)P.potions[1]=LUCK_MAX;
   {const sun=i=>i&&i.skill==='sunfire';if(P.bag)P.bag=P.bag.filter(i=>!sun(i));if(sun(P.weapon))P.weapon=WEAPONS.BASIC[0]();}P.hp=clamp(P.hp||1,1,maxHp());
-  stage=d.stage||1;maxCleared=d.maxCleared||0;mineNext=d.mineNext||1;towerNext=d.towerNext||1;world2Open=!!d.world2Open;w2Next=d.w2Next||1;world3Open=!!d.world3Open;w3Next=d.w3Next||1;if(!world2Open&&maxCleared>=30)stage=30;raidAt=[0,0,0,0,0];if(Array.isArray(d.raidAt))d.raidAt.slice(0,5).forEach((v,i)=>raidAt[i]=(+v||0)?(d.raidV===2?+v:1):0);   // 쿨타임 5분으로 변경하며 기존 쿨타임 1회 초기화 (클리어 기록은 유지)
+  stage=d.stage||1;maxCleared=d.maxCleared||0;mineNext=d.mineNext||1;towerNext=d.towerNext||1;world2Open=!!d.world2Open;w2Next=d.w2Next||1;world3Open=!!d.world3Open;w3Next=d.w3Next||1;if(w2Next>30){w2Next=30;world3Open=true;}if(!world2Open&&maxCleared>=30)stage=30;raidAt=[0,0,0,0,0];if(Array.isArray(d.raidAt))d.raidAt.slice(0,5).forEach((v,i)=>raidAt[i]=(+v||0)?(d.raidV===2?+v:1):0);   // 쿨타임 5분으로 변경하며 기존 쿨타임 1회 초기화 (클리어 기록은 유지)
   endingShown=!!d.endingShown;casinoBet=d.casinoBet||100;casinoMsg='';
   V.ilT=70;V.trained=!!d.trained;V.last=null;V.ilActive=false;V.banner=null;saveOk=true;
   $('title').style.display='none';
@@ -2864,7 +2960,7 @@ $('skipStory').onclick=endStory;
 
 addEventListener('keydown',e=>{
   if(e.target&&(e.target.id==='bakText'||$('bakModal').style.display==='block'))return;
-  if(scene==='town'){if(e.code==='Escape'||(e.code==='KeyT'&&bld==='tp'))exitBuilding();return;}
+  if(scene==='town'){if(e.code==='Escape'||(e.code==='KeyT'&&bld==='tp')||(e.code==='KeyL'&&bld==='lb'))exitBuilding();return;}
   if(scene!=='game')return;
   if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].indexOf(e.code)>=0)e.preventDefault();
   if(g.mode==='CUT')return;
@@ -2879,11 +2975,13 @@ addEventListener('keydown',e=>{
   else if(e.code==='KeyQ')useQ();
   else if(e.code==='KeyR'){if(hasRSkill())useWeaponR();else useR();}   // R: 무기 스킬 우선, 없으면 악마의 속삭임
   else if(e.code==='KeyT'){if(g.mode==='VILLAGE')openTeleport();}
+  else if(e.code==='KeyL'){if(g.mode==='VILLAGE')openLeaderboard();}
+  else if(e.code==='KeyC'){if(g.mode==='VILLAGE'){e.preventDefault();chatOpen();}}
   else if(e.code==='KeyF'){useR();useArmorE();useMechF();}                                       // F: 악마의 속삭임 (R 스킬 무기 장착 중에도 사용)
   else if(e.code==='KeyE'){if(g.mode==='VILLAGE'&&V.near)enterBuilding(V.near);else if(wSkill()==='undead')summonNormal();else useWeaponE();}   // 마을: 건물 입장
   else if(e.code==='KeyP'){if(!coMode()&&(g.mode==='STAGE'||g.mode==='TUTORIAL'||g.mode==='VILLAGE'))g.userPaused=!g.userPaused;}
   else if(e.code==='Enter'){
-    if(g.mode==='CLEAR')leaveClear();else if(g.mode==='DEAD')leaveDead();else if(g.mode==='TUTORIAL'&&g.tStep>=4)endTutorial();else if(g.mode==='VILLAGE'&&V.near)enterBuilding(V.near);
+    if(g.mode==='CLEAR')leaveClear();else if(g.mode==='DEAD')leaveDead();else if(g.mode==='TUTORIAL'&&g.tStep>=4)endTutorial();else if(g.mode==='VILLAGE'&&V.near)enterBuilding(V.near);else if(g.mode==='VILLAGE'){e.preventDefault();chatOpen();}
   }
 });
 addEventListener('keyup',e=>{delete g.keys[e.code];});
@@ -2918,7 +3016,7 @@ function mobUpdate(){
 //   서버 주소: 주소 뒤에 ?server=wss://서버주소 를 붙이거나, 아래 DEFAULT_SERVER 에 적어 두면 됨. 비어 있으면 오프라인(기존과 동일).
 const DEFAULT_SERVER='';
 const SERVER_URL=(()=>{try{const q=new URLSearchParams(location.search).get('server');if(q){lsSet('wcrpg_server',q);return q;}}catch(e){}return lsGet('wcrpg_server')||DEFAULT_SERVER;})();
-const NET={q:null,mates:[],me:0,size:2,msg:'',ws:null,on:false,id:null,players:new Map(),retry:0,nextTry:0,sendT:0,last:null,away:true,count:0,lastMsg:0};
+const NET={chat:[],bub:new Map(),chatNext:0,q:null,mates:[],me:0,size:2,msg:'',ws:null,on:false,id:null,players:new Map(),retry:0,nextTry:0,sendT:0,last:null,away:true,count:0,lastMsg:0};
 const mateStructUpdate=(r,list)=>{
   const seen=new Set();
   for(const a of list){const id=a[0];seen.add(id);let o=r.stx.get(id);if(!o){o={id,isStruct:true,mate:r,ally:true,x:a[2],y:a[3],tx:a[2],ty:a[3],hitFlash:0,maxHp:100};r.stx.set(id,o);}
@@ -2946,12 +3044,15 @@ function netConnect(){
   if(!SERVER_URL||NET.ws||!P||performance.now()<NET.nextTry)return;
   let ws;try{ws=new WebSocket(SERVER_URL);}catch(e){NET.nextTry=performance.now()+10000;return;}
   NET.ws=ws;
-  ws.onopen=()=>{NET.on=true;NET.retry=0;NET.last=null;ws.send(JSON.stringify({t:'join',n:P.name}));};
+  ws.onopen=()=>{NET.on=true;NET.retry=0;NET.last=null;ws.send(JSON.stringify({t:'join',n:P.name,lv:P.level,ti:P.titleEq||''}));if(NET.lbOn)ws.send(JSON.stringify({t:'lb',on:1}));};
   ws.onmessage=ev=>{let m;try{m=JSON.parse(ev.data);}catch(e){return;}
     if(m.t==='welcome')NET.id=m.id;
     else if(m.t==='match'){if((NET.q!=='wait'&&NET.q!=='wait4')||scene!=='town'){try{ws.send(JSON.stringify({t:'rend',tm:0}));}catch(e){}return;}NET.q='in';NET.me=m.idx||0;NET.size=m.size||2;NET.mates=(m.mates||[{i:1-(m.idx||0),n:m.n,lv:m.lv,w:m.w,dv:m.dv}]).map(newMate);
       if(scene==='town'){$('town').style.display='none';startInf(true,m.role,NET.size);}}
     else if(m.t==='ppos'||m.t==='rel'||m.t==='pend'||m.t==='pleft')roomMsg(m);
+    else if(m.t==='chat'){NET.chat.push({n:m.n,lv:m.lv,m:m.m,t:performance.now(),id:m.id});if(NET.chat.length>40)NET.chat.shift();NET.bub.set(m.id,{m:m.m,t:performance.now()});}
+    else if(m.t==='chatno'){NET.chatNext=performance.now()+(m.w||3000);}
+    else if(m.t==='lb'){NET.lb=m.l||[];if(scene==='town'&&bld==='lb'&&townTab==='lb'){const bd=$('tbody'),v=bd.scrollTop;bd.innerHTML='';buildLb(bd);bd.scrollTop=v;}}
     else if(m.t==='state'){NET.count=m.n||0;NET.lastMsg=performance.now();const seen=new Set();
       for(const q of m.p){seen.add(q.id);let r=NET.players.get(q.id);
         if(!r){r={id:q.id,x:q.x,y:q.y,rot:0};NET.players.set(q.id,r);}
@@ -2983,13 +3084,14 @@ function netMain(dt,inV){
         cur=Math.round(g.px)+','+Math.round(g.py)+','+f+','+P.level+','+(P.titleEq||'')+','+P.wheelLevel+','+(P.devCode?1:0);
         if(cur!==NET.last||NET.sendT<=-1||!NET.hb||performance.now()-NET.hb>1000){NET.last=cur;NET.hb=performance.now();NET.ws.send(JSON.stringify({t:'pos',n:P.name,x:Math.round(g.px),y:Math.round(g.py),f,lv:P.level,ti:P.titleEq||'',w:P.wheelLevel,dv:P.devCode?1:0}));}}
       NET.away=false;
-    }else if(!NET.away||performance.now()-(NET.hb||0)>3000){NET.away=true;NET.hb=performance.now();NET.ws.send(JSON.stringify({t:'away'}));}
+    }else if(!NET.away||performance.now()-(NET.hb||0)>3000){NET.away=true;NET.hb=performance.now();NET.ws.send(JSON.stringify({t:'away',n:P.name,lv:P.level,ti:P.titleEq||''}));}
   }
   for(const r of NET.players.values()){const dx=r.tx-r.x,dy=r.ty-r.y,k=Math.min(1,dt*12);r.x+=dx*k;r.y+=dy*k;r.rot+=Math.hypot(dx,dy)*k/26;}
 }
 function drawRemote(r){
   ctx.save();ctx.globalAlpha=.92;wheelchairMan(r.x,r.y+30,.62,r.w||0,r.rot,r.f===1,false,!!r.dv);ctx.restore();
   txt((r.n||'')+'  Lv.'+(r.lv||1),r.x,r.y-48,13,'#bfeaff',true,'center');
+  {const b=NET.bub.get(r.id);if(b&&performance.now()-b.t<6000)bubbleAt(r.x,r.y-92,b.m);}
   if(r.ti){const t=titleDef(r.ti);if(t){ctx.font='bold 12px '+FONT;const w=ctx.measureText(t.name).width+16;titleBadge(r.ti,r.x-w/2,r.y-70,12);}}
 }
 function drawPartners(){for(const r of mates())if(!r.left)drawPartner(r);}
@@ -3023,6 +3125,8 @@ cv.addEventListener('mousedown',e=>{
   if(g.mode==='PICK'){for(let i=0;i<g.choices.length;i++)if(inRect(cardRect(i),p.x,p.y)){pickPassive(i);break;}return;}
   if(g.mode==='STAGE'&&inRect(exitRect,p.x,p.y)){exitStage();return;}
   if(g.mode==='VILLAGE'&&inRect(tpRect,p.x,p.y)){openTeleport();return;}
+  if(g.mode==='VILLAGE'&&inRect(lbRect,p.x,p.y)){openLeaderboard();return;}
+  if(g.mode==='VILLAGE'&&inRect(chRect,p.x,p.y)){chatOpen();return;}
   if(g.mode==='CLEAR'&&inRect(btnRect,p.x,p.y)){leaveClear();return;}
   if(g.mode==='DEAD'&&inRect(btnRect,p.x,p.y)){leaveDead();return;}
   if(g.mode==='TUTORIAL'&&inRect(skipRect,p.x,p.y)){endTutorial();return;}
