@@ -705,10 +705,11 @@ function infEnd(){
 function infTeamT(){return g.inf?g.inf.t:0;}
 // ============================================================ 레이드: 흑화 종현이 (진심)
 // 한국 시간 12·15·18시에 20분간 열리는 최대 4인 레이드. 2~4인 협동과 같은 방식(host가 계산, 나머지는 받아서 같이 싸움).
-const RD_S=15,RD_CAP=120,RD_HP=35000,RD_NAME='흑화 종현이 (진심)';
+const RD_S=15,RD_CAP=120,RD_HP=100000,RD_HP2=50000,RD_NAME='흑화 종현이 (진심)';
 const raidBan=it=>!!it&&(it.skill==='ak'||it.skill==='mech');            // AK47 · 정비공의 망치는 레이드에서 사용 불가
 const isRaid=()=>g.alt==='inf'&&!!g.inf&&!!g.inf.raid;
 const RD_MSG='레이드에서는 AK47과 정비공의 망치를 쓸 수 없습니다! 다른 무기로 바꾼 뒤 입장하세요.';
+function rdHp(n){return n===2?RD_HP2:RD_HP;}
 function startRd(role,size,wid){
   resetCommon();g.mode='STAGE';g.mine=false;g.alt='inf';g.curStage=RD_S;g.ending=false;
   g.inf={t:0,spawnT:0,done:false,newBest:false,lastLv:0,co:true,sentEnd:false,squad:false,size:size,raid:true,wid:wid,kills:0,pu:[0,0,0]};
@@ -716,12 +717,12 @@ function startRd(role,size,wid){
   g.noPass=true;g.raid={dmg:[0,0,0,0]};   // 패시브 무효 (팀 전체)
   g.px=AX+90+(NET.me%2)*60;g.py=AY+70+NET.me*95;
   if(g.guest)g.spawnTimer=1e9;
-  else{const e=makeRdBoss();e.id=++g.eid;g.enemies.push(e);ftext(g.px,g.py-100,RD_NAME+' 등장!','#ff9bff',24);}
+  else{const e=makeRdBoss();e.maxHp=e.hp=rdHp(size);e.id=++g.eid;g.enemies.push(e);ftext(g.px,g.py-100,RD_NAME+' 등장!','#ff9bff',24);}
 }
 function makeRdBoss(){
   const e=makeEnemy(30,true);
   e.name=RD_NAME;e.shirt='#14081c';e.hair='#08050c';e.maxHp=e.hp=RD_HP;e.dmg=170;e.speed=125;e.r=30;e.reach=14;e.skill=null;e.wp=null;e.rb=1;e.dashCd=5;
-  e.rbT={drT:10,smT:15,brT:40,bz:false,baseSp:125};
+  e.rbT={drT:10,smT:12,brT:40,bz:false,baseSp:125};
   e.x=B.x1-170;e.y=(B.y0+B.y1)/2;return e;
 }
 function rdMinion(){
@@ -736,7 +737,7 @@ function rbAI(e,dt){   // 흑화 종현이 (진심) 패턴
   if(!R.bz&&e.hp<=e.maxHp*.05){R.bz=true;e.speed=R.baseSp*2;ftext(e.x,e.y-120,'광폭화! 이동속도·공격력 2배','#ff3030',26);banner('흑화 종현이 (진심) 광폭화!','#ff6060');}
   e.dmg=(160+rnd(41))*(R.bz?2:1);
   R.drT-=dt;if(R.drT<=0){R.drT=10;const a0=Math.random()*Math.PI*2;for(let i=0;i<10;i++){const a=a0+i*Math.PI*2/10;g.eps.push({x:e.x+Math.cos(a)*30,y:e.y+Math.sin(a)*30,vx:Math.cos(a)*380,vy:Math.sin(a)*380,dmg:300,fixed:true,stun:true,stunT:5,dragon:true,r:18,life:3.5,c:'#7a20c0'});}ftext(e.x,e.y-110,'흑염룡이여, 깨어나라!','#c070ff',22);}
-  R.smT-=dt;if(R.smT<=0){R.smT=15;const n=R.bz?70:50;for(let i=0;i<n;i++)rdMinion();ftext(e.x,e.y-130,'일진 '+n+'마리 소환!','#ff9090',22);}
+  R.smT-=dt;if(R.smT<=0){R.smT=12;const n=R.bz?28:20;for(let i=0;i<n;i++)rdMinion();ftext(e.x,e.y-130,'일진 '+n+'마리 소환!','#ff9090',22);}
   R.brT-=dt;if(R.brT<=0){R.brT=40;for(let i=0;i<24;i++){const a=i*Math.PI*2/24;g.eps.push({x:e.x+Math.cos(a)*30,y:e.y+Math.sin(a)*30,vx:Math.cos(a)*150,vy:Math.sin(a)*150,dmg:300,fixed:true,bread:true,from:e,r:14,life:7,c:'#e8c070'});}ftext(e.x,e.y-150,'빵 폭풍!','#ffe0a0',22);}
 }
 function rdNames(){const n=[P.name,'','',''];for(const m of mates())n[m.i]=m.n||'';return n;}
@@ -2766,8 +2767,8 @@ function buildRd(b){
   const R=NET.rd,on=!!(SERVER_URL&&NET.on&&NET.ws&&NET.ws.readyState===1&&R);
   b.appendChild(sec('⚔ 레이드 — '+RD_NAME));
   b.appendChild(line('<b>시간 제한 없이 언제든</b> 도전할 수 있습니다. 최대 <b>4명</b>이 함께 도전하며, 맵 크기는 일반 스테이지와 같습니다. <b>AK47·정비공의 망치는 사용할 수 없고</b>, 팀 전체의 패시브가 무효가 됩니다. (아이템 없이도 도전할 수 있어요)'));
-  b.appendChild(line('<b style="color:#ff9bff">보스 패턴</b> · 10초마다 흑염룡 10개(300 피해 + 스턴 5초) · 5초마다 돌진(맞으면 스턴 3초) · 15초마다 일진 50마리 소환(특수일진 포함) · 40초마다 사방으로 빵(일진은 +500 회복, 플레이어는 300 피해) · 공격의 10%를 3배로 반사 · 체력 5% 이하 <b>광폭화</b>(이속·공격력 2배, 소환 70마리) · 최대 일진 120명'));
-  b.appendChild(line('보스 체력 <b>'+RD_HP+'</b> · <b>기여도(보스에게 준 피해)</b>가 높을수록 더 좋은 등급의 아이템을 받습니다. 보상은 보스를 쓰러뜨려야 받고, <b>클리어하면 10분간 다시 입장할 수 없습니다.</b>'));
+  b.appendChild(line('<b style="color:#ff9bff">보스 패턴</b> · 10초마다 흑염룡 10개(300 피해 + 스턴 5초) · 5초마다 돌진(맞으면 스턴 3초) · 12초마다 일진 20마리 소환(특수일진 포함) · 40초마다 사방으로 빵(일진은 +500 회복, 플레이어는 300 피해) · 공격의 10%를 3배로 반사 · 체력 5% 이하 <b>광폭화</b>(이속·공격력 2배, 소환 28마리) · 최대 일진 120명'));
+  b.appendChild(line('보스 체력 <b>4인 '+RD_HP+' · 2인 '+RD_HP2+'</b> · <b>기여도(보스에게 준 피해)</b>가 높을수록 더 좋은 등급의 아이템을 받습니다. 보상은 보스를 쓰러뜨려야 받고, <b>클리어하면 10분간 다시 입장할 수 없습니다.</b>'));
   let st;
   if(!SERVER_URL)st='온라인 서버가 설정되어 있지 않습니다.';
   else if(!on)st='서버에 연결 중이거나 연결이 끊겼습니다…';
@@ -2789,7 +2790,7 @@ function buildRd(b){
     b.appendChild(bt);};
   mkBt(4,'⚔ 레이드 입장 (최대 4인 파티 매칭)');
   mkBt(2,'⚔ 레이드 2인 큐 (정확히 2명이 모이면 시작)');
-  b.appendChild(line('<span style="color:#9fb4d8">4인 큐: 4명이 모이면 바로 시작하고, 첫 대기자 기준 30초가 지나면 모인 인원으로 시작합니다. 2인 큐: 2명이 모일 때까지 기다렸다가 시작합니다(보스 체력은 동일, '+RD_HP+'). 대기 중에는 이 창을 닫지 마세요.</span>'));
+  b.appendChild(line('<span style="color:#9fb4d8">4인 큐: 4명이 모이면 바로 시작하고, 첫 대기자 기준 30초가 지나면 모인 인원으로 시작합니다. 2인 큐: 2명이 모일 때까지 기다렸다가 시작합니다(보스 체력 '+RD_HP2+'). 대기 중에는 이 창을 닫지 마세요.</span>'));
   if(NET.msg)b.appendChild(line('<span style="color:#ffb0b0">'+NET.msg+'</span>'));
   b.appendChild(sec('내 상태'));
   b.appendChild(line('HP '+P.hp+'/'+maxHp()+' &nbsp; 공격력 '+pAtk()+' &nbsp; 방어력 '+pDef()+(raidBan(P.weapon)?' &nbsp; <span style="color:#ff8080">⚠ 장착 중인 무기는 레이드에서 사용할 수 없습니다</span>':'')));
