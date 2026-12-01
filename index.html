@@ -736,7 +736,7 @@ function rbAI(e,dt){   // 흑화 종현이 (진심) 패턴
   const R=e.rbT;g.noPass=true;
   if(!R.bz&&e.hp<=e.maxHp*.05){R.bz=true;e.speed=R.baseSp*2;ftext(e.x,e.y-120,'광폭화! 이동속도·공격력 2배','#ff3030',26);banner('흑화 종현이 (진심) 광폭화!','#ff6060');}
   e.dmg=(160+rnd(41))*(R.bz?2:1);
-  R.drT-=dt;if(R.drT<=0){R.drT=10;const a0=Math.random()*Math.PI*2;for(let i=0;i<10;i++){const a=a0+i*Math.PI*2/10;g.eps.push({x:e.x+Math.cos(a)*30,y:e.y+Math.sin(a)*30,vx:Math.cos(a)*380,vy:Math.sin(a)*380,dmg:300,fixed:true,stun:true,stunT:5,dragon:true,r:18,life:3.5,c:'#7a20c0'});}ftext(e.x,e.y-110,'흑염룡이여, 깨어나라!','#c070ff',22);}
+  R.drT-=dt;if(R.drT<=0){R.drT=10;const a0=Math.random()*Math.PI*2;for(let i=0;i<7;i++){const a=a0+i*Math.PI*2/7;g.eps.push({x:e.x+Math.cos(a)*30,y:e.y+Math.sin(a)*30,vx:Math.cos(a)*380,vy:Math.sin(a)*380,dmg:300,fixed:true,stun:true,stunT:5,dragon:true,r:18,life:3.5,c:'#7a20c0'});}ftext(e.x,e.y-110,'흑염룡이여, 깨어나라!','#c070ff',22);}
   R.smT-=dt;if(R.smT<=0){R.smT=12;const n=R.bz?28:20;for(let i=0;i<n;i++)rdMinion();ftext(e.x,e.y-130,'일진 '+n+'마리 소환!','#ff9090',22);}
   R.brT-=dt;if(R.brT<=0){R.brT=40;for(let i=0;i<24;i++){const a=i*Math.PI*2/24;g.eps.push({x:e.x+Math.cos(a)*30,y:e.y+Math.sin(a)*30,vx:Math.cos(a)*150,vy:Math.sin(a)*150,dmg:300,fixed:true,bread:true,from:e,r:14,life:7,c:'#e8c070'});}ftext(e.x,e.y-150,'빵 폭풍!','#ffe0a0',22);}
 }
@@ -1487,9 +1487,8 @@ function damage(e,dmg,tag,c,fixed){
   if(e.tfOn)e.tfDmg=(e.tfDmg||0)+dmg;
   e.hp-=dmg;e.hitFlash=.12;
   ftext(e.x,e.y-50,(tag?tag+' ':'')+dmg,c,tag?22:16);
-  if(e.rb&&g.raid){   // 레이드 보스: 기여도 집계 + 10% 확률로 3배 반사
+  if(e.rb&&g.raid){   // 레이드 보스: 기여도 집계
     const who=g.dmgIdx!=null?g.dmgIdx:(NET.me||0);g.raid.dmg[who]=(g.raid.dmg[who]||0)+Math.max(0,Math.min(dmg,e.hp+dmg));
-    if(!g.allyKill&&e.hp>0&&Math.random()<.1){const rd=dmg*3;ftext(e.x,e.y-90,'데미지 반사! ×3','#ff60ff',22);if(g.dmgIdx!=null&&g.dmgIdx!==(NET.me||0)){const mm=mateBy(g.dmgIdx);if(mm)hitMate(mm,rd,true);}else hurtPlayer(rd,true);}
   }
   if(e.jh&&!g.allyKill&&e.hp>0&&Math.random()<.05){ftext(g.px,g.py-80,'데미지 반사!','#ff60ff',20);hurtPlayer(dmg,true);}   // 흑화 종현이: 5% 확률로 받은 피해 반사
   if(e.hp<=0){if(e.dummy){e.hp=e.maxHp;return;}killEnemy(e);}
@@ -2767,7 +2766,7 @@ function buildRd(b){
   const R=NET.rd,on=!!(SERVER_URL&&NET.on&&NET.ws&&NET.ws.readyState===1&&R);
   b.appendChild(sec('⚔ 레이드 — '+RD_NAME));
   b.appendChild(line('<b>시간 제한 없이 언제든</b> 도전할 수 있습니다. 최대 <b>4명</b>이 함께 도전하며, 맵 크기는 일반 스테이지와 같습니다. <b>AK47·정비공의 망치는 사용할 수 없고</b>, 팀 전체의 패시브가 무효가 됩니다. (아이템 없이도 도전할 수 있어요)'));
-  b.appendChild(line('<b style="color:#ff9bff">보스 패턴</b> · 10초마다 흑염룡 10개(300 피해 + 스턴 5초) · 5초마다 돌진(맞으면 스턴 3초) · 12초마다 일진 20마리 소환(특수일진 포함) · 40초마다 사방으로 빵(일진은 +500 회복, 플레이어는 300 피해) · 공격의 10%를 3배로 반사 · 체력 5% 이하 <b>광폭화</b>(이속·공격력 2배, 소환 28마리) · 최대 일진 120명'));
+  b.appendChild(line('<b style="color:#ff9bff">보스 패턴</b> · 10초마다 흑염룡 7개(300 피해 + 스턴 5초) · 5초마다 돌진(맞으면 스턴 3초) · 12초마다 일진 20마리 소환(특수일진 포함) · 40초마다 사방으로 빵(일진은 +500 회복, 플레이어는 300 피해) · 체력 5% 이하 <b>광폭화</b>(이속·공격력 2배, 소환 28마리) · 최대 일진 120명'));
   b.appendChild(line('보스 체력 <b>4인 '+RD_HP+' · 2인 '+RD_HP2+'</b> · <b>기여도(보스에게 준 피해)</b>가 높을수록 더 좋은 등급의 아이템을 받습니다. 보상은 보스를 쓰러뜨려야 받고, <b>클리어하면 10분간 다시 입장할 수 없습니다.</b>'));
   let st;
   if(!SERVER_URL)st='온라인 서버가 설정되어 있지 않습니다.';
