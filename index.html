@@ -2111,7 +2111,7 @@ function drawRdResult(){
   for(let i=0;i<(I.size||1);i++){const y=214+i*22,nm=R.names[i]||('P'+(i+1)),me=i===(NET.me||0);txt((me?'▶ ':'   ')+nm,236,y,16,me?'#ffe8a0':'#cfe4ff',me);txt((R.c[i]||0)+' 딜',470,y,15,'#fff',false,'right');txt(Math.round((R.c[i]||0)/sum*100)+'%',560,y,15,'#9fe8ff',false,'right');}
   txt('내 기여도 '+Math.round(R.share*100)+'% (보스에게 준 피해 기준) · '+R.rank+'위',W/2,312,16,'#ffd75a',true,'center');
   if(R.win){
-    txt('보상 등급 '+R.reward+'  (기여도가 높을수록 좋은 등급) · 클리어 후 5분간 재입장 불가',W/2,342,16,'#78ffb4',true,'center');g.dropLines.slice(0,7).forEach((d,i)=>txt(d.s,W/2,366+i*17,14,d.c,false,'center'));
+    txt('보상 등급 '+R.reward+'  (기여도가 높을수록 좋은 등급) · 클리어 후 10분간 재입장 불가',W/2,342,16,'#78ffb4',true,'center');g.dropLines.slice(0,7).forEach((d,i)=>txt(d.s,W/2,366+i*17,14,d.c,false,'center'));
   }else txt('보스를 쓰러뜨리지 못해 보상이 없습니다.',W/2,346,16,'#ffb0b0',false,'center');
   drawBtn('나가기 (Enter)','#c84646');
 }
@@ -2765,13 +2765,13 @@ function fmtClock(s){s=Math.max(0,s|0);const h=Math.floor(s/3600),m=Math.floor(s
 function buildRd(b){
   const R=NET.rd,on=!!(SERVER_URL&&NET.on&&NET.ws&&NET.ws.readyState===1&&R);
   b.appendChild(sec('⚔ 레이드 — '+RD_NAME));
-  b.appendChild(line('<b>지금은 시간 제한 없이 항상 열려 있습니다(임시).</b> (정식 시간: 매일 한국 시간 12시 · 15시 · 18시, 20분간) 최대 <b>4명</b>이 함께 도전하며, 맵 크기는 일반 스테이지와 같습니다. <b>AK47·정비공의 망치는 사용할 수 없고</b>, 팀 전체의 패시브가 무효가 됩니다. (아이템 없이도 도전할 수 있어요)'));
+  b.appendChild(line('<b>시간 제한 없이 언제든</b> 도전할 수 있습니다. 최대 <b>4명</b>이 함께 도전하며, 맵 크기는 일반 스테이지와 같습니다. <b>AK47·정비공의 망치는 사용할 수 없고</b>, 팀 전체의 패시브가 무효가 됩니다. (아이템 없이도 도전할 수 있어요)'));
   b.appendChild(line('<b style="color:#ff9bff">보스 패턴</b> · 10초마다 흑염룡 10개(300 피해 + 스턴 5초) · 5초마다 돌진(맞으면 스턴 3초) · 15초마다 일진 50마리 소환(특수일진 포함) · 40초마다 사방으로 빵(일진은 +500 회복, 플레이어는 300 피해) · 공격의 10%를 3배로 반사 · 체력 5% 이하 <b>광폭화</b>(이속·공격력 2배, 소환 70마리) · 최대 일진 120명'));
-  b.appendChild(line('보스 체력 <b>'+RD_HP+'</b> · <b>기여도(보스에게 준 피해)</b>가 높을수록 더 좋은 등급의 아이템을 받습니다. 보상은 보스를 쓰러뜨려야 받고, <b>클리어하면 5분간 다시 입장할 수 없습니다.</b>'));
+  b.appendChild(line('보스 체력 <b>'+RD_HP+'</b> · <b>기여도(보스에게 준 피해)</b>가 높을수록 더 좋은 등급의 아이템을 받습니다. 보상은 보스를 쓰러뜨려야 받고, <b>클리어하면 10분간 다시 입장할 수 없습니다.</b>'));
   let st;
   if(!SERVER_URL)st='온라인 서버가 설정되어 있지 않습니다.';
   else if(!on)st='서버에 연결 중이거나 연결이 끊겼습니다…';
-  else if(R.o&&R.al)st='<span style="color:#7aff9a"><b>🟢 지금 열려 있습니다! (항상 오픈 중)</b></span>'+(R.cd>0?' &nbsp; <span style="color:#ffb080">⏱ 재입장까지 '+fmtClock(R.cd)+'</span>':'');
+  else if(R.o&&R.al)st='<span style="color:#7aff9a"><b>🟢 언제든 입장 가능</b></span>'+(R.cd>0?' &nbsp; <span style="color:#ffb080">⏱ 재입장까지 '+fmtClock(R.cd)+'</span>':'');
   else if(R.o)st='<span style="color:#7aff9a"><b>🟢 지금 열려 있습니다!</b></span> 닫힘까지 '+fmtClock(R.s)+(R.cd>0?' &nbsp; <span style="color:#ffb080">⏱ 재입장까지 '+fmtClock(R.cd)+'</span>':'');
   else st='<span style="color:#ffb080"><b>🔴 닫혀 있습니다.</b></span> 다음 오픈까지 '+fmtClock(R.s);
   b.appendChild(line(st));
@@ -3181,7 +3181,7 @@ function netConnect(){
     if(m.t==='welcome')NET.id=m.id;
     else if(m.t==='match'){if((NET.q!=='wait'&&NET.q!=='wait4'&&NET.q!=='waitr')||scene!=='town'||(!!m.raid)!==(NET.q==='waitr')){try{ws.send(JSON.stringify({t:'rend',tm:0}));}catch(e){}return;}NET.q='in';NET.me=m.idx||0;NET.size=m.size||2;NET.mates=(m.mates||[{i:1-(m.idx||0),n:m.n,lv:m.lv,w:m.w,dv:m.dv}]).map(newMate);
       if(scene==='town'){$('town').style.display='none';if(m.raid)startRd(m.role,NET.size,m.wid);else startInf(true,m.role,NET.size);}}
-    else if(m.t==='rdno'){if(NET.q==='waitr')NET.q=null;NET.msg=m.r==='cool'?'클리어 후 5분간은 다시 입장할 수 없습니다. ('+fmtClock(m.s)+' 남음)':'레이드가 열려 있지 않습니다.';if(scene==='town'&&bld==='rdhall')renderTown();}
+    else if(m.t==='rdno'){if(NET.q==='waitr')NET.q=null;NET.msg=m.r==='cool'?'클리어 후 10분간은 다시 입장할 수 없습니다. ('+fmtClock(m.s)+' 남음)':'레이드가 열려 있지 않습니다.';if(scene==='town'&&bld==='rdhall')renderTown();}
     else if(m.t==='ppos'||m.t==='rel'||m.t==='pend'||m.t==='pleft')roomMsg(m);
     else if(m.t==='chat'){NET.chat.push({n:m.n,lv:m.lv,m:m.m,t:performance.now(),id:m.id});if(NET.chat.length>40)NET.chat.shift();NET.bub.set(m.id,{m:m.m,t:performance.now()});}
     else if(m.t==='chatno'){NET.chatNext=performance.now()+(m.w||3000);}

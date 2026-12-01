@@ -62,23 +62,12 @@ function censor(t) {
   for (let pass = 0; pass < 2; pass++) for (const re of BAD_RE) t = t.replace(re, '###');
   return t.replace(/#{4,}/g, '###');                                 // ### 가 연달아 붙으면 하나로
 }
-// ---------- 레이드: 한국 시간(KST) 12시·15시·18시에 20분간 열림. 최대 4명 파티.
-const RAID_HOURS = [12, 15, 18], RAID_MIN = 20, RAID_WAIT = +process.env.RAID_WAIT_MS || 30000, RAID_MAXP = 4;
-const RAID_ALWAYS = process.env.RAID_SCHEDULE !== '1';        // 지금은 항상 열려 있음(임시). 시간표(12·15·18시, 20분)로 되돌리려면 환경변수 RAID_SCHEDULE=1
-const RAID_COOL = +process.env.RAID_COOL_MS || 5 * 60e3;       // 레이드를 클리어하면 5분간 다시 못 함 (닉네임 기준)
+// ---------- 레이드: 시간 제한 없이 항상 열려 있음. 최대 4명 파티, 클리어하면 파티원 전원 10분간 재입장 불가.
+const RAID_WAIT = +process.env.RAID_WAIT_MS || 30000, RAID_MAXP = 4;
+const RAID_COOL = +process.env.RAID_COOL_MS || 10 * 60e3;      // 클리어 후 재입장 대기 (닉네임 기준)
 const raidCd = new Map();                                      // 닉네임 -> 다시 입장 가능한 시각(ms)
 const cdLeft = (name, now) => Math.max(0, Math.ceil(((raidCd.get(name) || 0) - now) / 1000));
-function raidInfo(now) {
-  if (RAID_ALWAYS) { const w = Math.floor(now / (RAID_MIN * 60e3)); return { open: true, wid: w, sec: Math.ceil(((w + 1) * RAID_MIN * 60e3 - now) / 1000) }; }
-  const kst = now + 9 * 3600e3, day = Math.floor(kst / 86400e3), tod = kst - day * 86400e3;
-  for (let i = 0; i < RAID_HOURS.length; i++) {
-    const st = RAID_HOURS[i] * 3600e3, en = st + RAID_MIN * 60e3;
-    if (tod >= st && tod < en) return { open: true, wid: day * 3 + i, sec: Math.ceil((en - tod) / 1000) };
-  }
-  let i = RAID_HOURS.findIndex(h => h * 3600e3 > tod), nx, wid;
-  if (i < 0) { nx = RAID_HOURS[0] * 3600e3 + 86400e3; wid = (day + 1) * 3; } else { nx = RAID_HOURS[i] * 3600e3; wid = day * 3 + i; }
-  return { open: false, wid, sec: Math.ceil((nx - tod) / 1000) };
-}
+function raidInfo() { return { open: true, wid: 0, sec: 0 }; }
 const CHAT_CD = 3000;         // 채팅 후 3초간 다시 못 침
 const CHAT_MAX = 40;
 
@@ -282,7 +271,7 @@ setInterval(() => {
   const vis = [...players.values()].filter(p => p.v);
   raidTick(now);
   const rinfo = raidInfo(now), rq = queues.raid, rqs = rq.length ? Math.max(0, Math.ceil((RAID_WAIT - (now - rq[0].qt)) / 1000)) : -1;
-  const rdOf = p => ({ o: rinfo.open ? 1 : 0, s: rinfo.sec, w: rinfo.wid, q: rq.length, in: rq.indexOf(p) >= 0 ? 1 : 0, qs: rqs, al: RAID_ALWAYS ? 1 : 0, cd: cdLeft(p.n, now) });
+  const rdOf = p => ({ o: rinfo.open ? 1 : 0, s: rinfo.sec, w: rinfo.wid, q: rq.length, in: rq.indexOf(p) >= 0 ? 1 : 0, qs: rqs, al: 1, cd: cdLeft(p.n, now) });
   const lbJson = JSON.stringify(lbTop());
   for (const p of players.values()) if (p.lbOn && p.lbSent !== lbJson) { p.lbSent = lbJson; sendJson(p, { t: 'lb', l: JSON.parse(lbJson) }); }
   for (const p of players.values()) {
