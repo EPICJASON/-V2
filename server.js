@@ -6,7 +6,7 @@ const crypto = require('crypto');
 
 const PORT = process.env.PORT || 8080;
 const MAX_PLAYERS = 60;       // 동시 접속 상한
-const WORLD_W = 2400, WORLD_H = 1200;
+const WORLD_W = 3400, WORLD_H = 1200;   // 마을 크기 (클라이언트 WW 보다 크거나 같아야 함)
 const VIEW_R = 1100;          // 이 거리 안의 플레이어만 보내 준다 (대역폭 절약)
 const VIEW_MAX = 30;          // 한 번에 보내는 최대 인원
 const TICK_MS = 100;          // 상태 전송 주기
@@ -28,10 +28,25 @@ function lbTop() {
   const on = new Set([...players.values()].map(p => p.n));
   return [...board.values()].sort((a, b) => b.lv - a.lv || a.at - b.at).slice(0, 5).map(b => ({ n: b.n, lv: b.lv, ti: b.ti, on: on.has(b.n) ? 1 : 0 }));
 }
+// 선택: 외부 저장소(Upstash Redis 무료) — 환경변수 UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN 을 넣으면 재배포해도 기록이 남는다
+const UP_URL = process.env.UPSTASH_REDIS_REST_URL, UP_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN, UP_KEY = 'wcrpg_lb';
+async function upCmd(cmd) {
+  const res = await fetch(UP_URL, { method: 'POST', headers: { Authorization: 'Bearer ' + UP_TOKEN, 'content-type': 'application/json' }, body: JSON.stringify(cmd) });
+  return (await res.json()).result;
+}
+if (UP_URL && UP_TOKEN) {
+  upCmd(['GET', UP_KEY]).then(v => {
+    if (!v) return;
+    for (const e of JSON.parse(v)) if (e && e.n) { const b = board.get(e.n); if (!b || e.lv > b.lv) board.set(e.n, { n: String(e.n).slice(0, 12), lv: e.lv | 0, ti: String(e.ti || '').slice(0, 12), at: e.at || 0 }); }
+    console.log('외부 저장소에서 리더보드 ' + board.size + '명 불러옴');
+  }).catch(e => console.log('외부 저장소 읽기 실패:', e.message));
+}
 function lbSave() {
   if (!boardDirty) return; boardDirty = false;
   if (board.size > 200) { const keep = [...board.values()].sort((a, b) => b.lv - a.lv || a.at - b.at).slice(0, 100); board = new Map(keep.map(b => [b.n, b])); }
-  try { require('fs').writeFile(LB_FILE, JSON.stringify([...board.values()]), () => {}); } catch (e) { /* 저장 실패는 무시 */ }
+  const data = JSON.stringify([...board.values()]);
+  try { require('fs').writeFile(LB_FILE, data, () => {}); } catch (e) { /* 저장 실패는 무시 */ }
+  if (UP_URL && UP_TOKEN) upCmd(['SET', UP_KEY, data]).catch(e => console.log('외부 저장소 쓰기 실패:', e.message));
 }
 setInterval(lbSave, 5000);
 
@@ -46,6 +61,23 @@ function censor(t) {
   t = String(t).replace(/(.)\1{4,}/gu, '$1$1$1$1');                // 같은 글자 5번 이상 반복은 4개로 (도배 완화)
   for (let pass = 0; pass < 2; pass++) for (const re of BAD_RE) t = t.replace(re, '###');
   return t.replace(/#{4,}/g, '###');                                 // ### 가 연달아 붙으면 하나로
+}
+// ---------- 레이드: 한국 시간(KST) 12시·15시·18시에 20분간 열림. 최대 4명 파티.
+const RAID_HOURS = [12, 15, 18], RAID_MIN = 20, RAID_WAIT = +process.env.RAID_WAIT_MS || 30000, RAID_MAXP = 4;
+const RAID_ALWAYS = process.env.RAID_SCHEDULE !== '1';        // 지금은 항상 열려 있음(임시). 시간표(12·15·18시, 20분)로 되돌리려면 환경변수 RAID_SCHEDULE=1
+const RAID_COOL = +process.env.RAID_COOL_MS || 5 * 60e3;       // 레이드를 클리어하면 5분간 다시 못 함 (닉네임 기준)
+const raidCd = new Map();                                      // 닉네임 -> 다시 입장 가능한 시각(ms)
+const cdLeft = (name, now) => Math.max(0, Math.ceil(((raidCd.get(name) || 0) - now) / 1000));
+function raidInfo(now) {
+  if (RAID_ALWAYS) { const w = Math.floor(now / (RAID_MIN * 60e3)); return { open: true, wid: w, sec: Math.ceil(((w + 1) * RAID_MIN * 60e3 - now) / 1000) }; }
+  const kst = now + 9 * 3600e3, day = Math.floor(kst / 86400e3), tod = kst - day * 86400e3;
+  for (let i = 0; i < RAID_HOURS.length; i++) {
+    const st = RAID_HOURS[i] * 3600e3, en = st + RAID_MIN * 60e3;
+    if (tod >= st && tod < en) return { open: true, wid: day * 3 + i, sec: Math.ceil((en - tod) / 1000) };
+  }
+  let i = RAID_HOURS.findIndex(h => h * 3600e3 > tod), nx, wid;
+  if (i < 0) { nx = RAID_HOURS[0] * 3600e3 + 86400e3; wid = (day + 1) * 3; } else { nx = RAID_HOURS[i] * 3600e3; wid = day * 3 + i; }
+  return { open: false, wid, sec: Math.ceil((nx - tod) / 1000) };
 }
 const CHAT_CD = 3000;         // 채팅 후 3초간 다시 못 침
 const CHAT_MAX = 40;
@@ -86,7 +118,7 @@ function sendJson(p, obj) {
 function drop(p) {
   if (!players.has(p.id)) return;
   players.delete(p.id);
-  for (const k of [2, 4]) { const qi = queues[k].indexOf(p); if (qi >= 0) queues[k].splice(qi, 1); }
+  for (const k of [2, 4, 'raid']) { const qi = queues[k].indexOf(p); if (qi >= 0) queues[k].splice(qi, 1); }
   if (p.room) leaveRoom(p);
   try { p.sock.destroy(); } catch (e) {}
 }
@@ -167,18 +199,28 @@ function onMessage(p, text) {
   // ---- 무한 모드 2인큐 / 스쿼드(4인): 대기열에서 인원을 짝지어 주고, 방 안에서는 서로의 상태만 중계한다
   else if (m.t === 'q2' || m.t === 'q4') {
     p.v = false; if (p.room) leaveRoom(p);
-    for (const k of [2, 4]) { const i = queues[k].indexOf(p); if (i >= 0) queues[k].splice(i, 1); }
+    for (const k of [2, 4, 'raid']) { const i = queues[k].indexOf(p); if (i >= 0) queues[k].splice(i, 1); }
     const sz = m.t === 'q4' ? 4 : 2; queues[sz].push(p);
     p.qn = str(m.n, 12) || p.n; p.qlv = num(m.lv, 1, 9999, 1) | 0; p.qw = num(m.w, 0, 20, 0) | 0; p.qdv = m.dv ? 1 : 0;
     matchUp();
   }
-  else if (m.t === 'qcancel') { for (const k of [2, 4]) { const i = queues[k].indexOf(p); if (i >= 0) queues[k].splice(i, 1); } }
+  else if (m.t === 'qr') {   // 레이드 대기열 (열려 있는 시간에만)
+    const info = raidInfo(Date.now());
+    if (!info.open) { sendJson(p, { t: 'rdno', r: 'closed' }); return; }
+    if (cdLeft(p.n, Date.now()) > 0) { sendJson(p, { t: 'rdno', r: 'cool', s: cdLeft(p.n, Date.now()) }); return; }
+    p.v = false; if (p.room) leaveRoom(p);
+    for (const k of [2, 4, 'raid']) { const i = queues[k].indexOf(p); if (i >= 0) queues[k].splice(i, 1); }
+    p.qn = str(m.n, 12) || p.n; p.qlv = num(m.lv, 1, 9999, 1) | 0; p.qw = num(m.w, 0, 20, 0) | 0; p.qdv = m.dv ? 1 : 0; p.qt = Date.now();
+    queues.raid.push(p); raidTick(Date.now());
+  }
+  else if (m.t === 'qcancel') { for (const k of [2, 4, 'raid']) { const i = queues[k].indexOf(p); if (i >= 0) queues[k].splice(i, 1); } }
   else if (m.t === 'rpos' && p.room) {
     const out = { t: 'ppos', i: p.idx, x: num(m.x, 0, 6000, 0), y: num(m.y, 0, 4000, 0), f: m.f ? 1 : 0, hp: num(m.hp, 0, 1e9, 0) | 0, tm: num(m.tm, 0, 1e7, 0), dead: m.dead ? 1 : 0,
       a: num(m.a, 0, 3, 0) | 0, ak: num(m.ak, -7, 7, 0), wk: str(m.wk, 12), wr: num(m.wr, 0, 400, 0) | 0, al: cleanAl(m.al), st: cleanAl(m.st) };
     for (const o of p.room.members) if (o && o !== p) sendJson(o, out);
   }
   else if (m.t === 'rel' && p.room && m.d && typeof m.d === 'object') {   // 같은 전투를 공유하기 위한 단순 중계 (to: 특정 인원 번호, 없으면 나머지 전원)
+    if (p.room.raid && p.idx === 0 && m.d.k === 'rwin') { const until = Date.now() + RAID_COOL; for (const o of p.room.members) if (o && o.n) raidCd.set(o.n, until); }   // 클리어 → 모든 파티원 5분 쿨타임
     const out = { t: 'rel', d: m.d, from: p.idx };
     if (typeof m.to === 'number') { const o = p.room.members[m.to | 0]; if (o && o !== p) sendJson(o, out); }
     else for (const o of p.room.members) if (o && o !== p) sendJson(o, out);
@@ -195,7 +237,7 @@ function cleanAl(a) {
   return a.slice(0, 8).map(x => Array.isArray(x) ? x.slice(0, 12).map(v => typeof v === 'number' ? (isFinite(v) ? Math.round(v * 100) / 100 : 0) : str(v, 24)) : []).filter(x => x.length);
 }
 
-const queues = { 2: [], 4: [] };
+const queues = { 2: [], 4: [], raid: [] };
 function matchUp() {
   for (const sz of [2, 4]) {
     const q = queues[sz];
@@ -208,6 +250,21 @@ function matchUp() {
         sendJson(p, { t: 'match', role: i === 0 ? 'host' : 'guest', idx: i, size: sz, mates, n: mates[0].n, lv: mates[0].lv, w: mates[0].w, dv: mates[0].dv });
       });
     }
+  }
+}
+function raidTick(now) {
+  const q = queues.raid;
+  for (let i = q.length - 1; i >= 0; i--) if (!players.has(q[i].id)) q.splice(i, 1);
+  if (!q.length) return;
+  const info = raidInfo(now);
+  if (!info.open) { for (const p of q.splice(0)) sendJson(p, { t: 'rdno', r: 'closed' }); return; }
+  while (q.length >= RAID_MAXP || (q.length && now - q[0].qt >= RAID_WAIT)) {
+    const ms = q.splice(0, RAID_MAXP), room = { id: 'r' + (nextId++), members: ms, size: ms.length, raid: true };
+    ms.forEach((p, i) => { p.room = room; p.idx = i; p.ended = false; });
+    ms.forEach((p, i) => {
+      const mates = ms.filter(o => o !== p).map(o => ({ i: o.idx, n: o.qn, lv: o.qlv, w: o.qw, dv: o.qdv }));
+      sendJson(p, { t: 'match', raid: 1, wid: info.wid, role: i === 0 ? 'host' : 'guest', idx: i, size: ms.length, mates });
+    });
   }
 }
 function leaveRoom(p, quiet) {
@@ -223,14 +280,17 @@ setInterval(() => {
   const now = Date.now();
   for (const p of players.values()) { p.msgs = 0; if (now - p.last > IDLE_MS) drop(p); }
   const vis = [...players.values()].filter(p => p.v);
+  raidTick(now);
+  const rinfo = raidInfo(now), rq = queues.raid, rqs = rq.length ? Math.max(0, Math.ceil((RAID_WAIT - (now - rq[0].qt)) / 1000)) : -1;
+  const rdOf = p => ({ o: rinfo.open ? 1 : 0, s: rinfo.sec, w: rinfo.wid, q: rq.length, in: rq.indexOf(p) >= 0 ? 1 : 0, qs: rqs, al: RAID_ALWAYS ? 1 : 0, cd: cdLeft(p.n, now) });
   const lbJson = JSON.stringify(lbTop());
   for (const p of players.values()) if (p.lbOn && p.lbSent !== lbJson) { p.lbSent = lbJson; sendJson(p, { t: 'lb', l: JSON.parse(lbJson) }); }
   for (const p of players.values()) {
-    if (!p.v) { sendJson(p, { t: 'state', p: [], n: vis.length }); continue; }
+    if (!p.v) { sendJson(p, { t: 'state', p: [], n: vis.length, rd: rdOf(p) }); continue; }
     const list = vis.filter(o => o !== p && Math.hypot(o.x - p.x, o.y - p.y) < VIEW_R)
       .sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y)).slice(0, VIEW_MAX)
       .map(o => ({ id: o.id, n: o.n, lv: o.lv, ti: o.ti, dv: o.dv ? 1 : 0, w: o.w, x: Math.round(o.x), y: Math.round(o.y), f: o.f }));
-    sendJson(p, { t: 'state', p: list, n: vis.length });
+    sendJson(p, { t: 'state', p: list, n: vis.length, rd: rdOf(p) });
   }
 }, TICK_MS);
 
