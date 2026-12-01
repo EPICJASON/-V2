@@ -2775,16 +2775,21 @@ function buildRd(b){
   else if(R.o)st='<span style="color:#7aff9a"><b>🟢 지금 열려 있습니다!</b></span> 닫힘까지 '+fmtClock(R.s)+(R.cd>0?' &nbsp; <span style="color:#ffb080">⏱ 재입장까지 '+fmtClock(R.cd)+'</span>':'');
   else st='<span style="color:#ffb080"><b>🔴 닫혀 있습니다.</b></span> 다음 오픈까지 '+fmtClock(R.s);
   b.appendChild(line(st));
-  const cool=on&&R.cd>0,open=on&&R.o&&!cool,waiting=NET.q==='waitr';
-  const bt=el('button','',waiting?'⏳ 파티를 모으는 중… ('+(R?R.q:1)+'/4'+(R&&R.qs>=0?' · '+R.qs+'초 뒤 출발':'')+') — 눌러서 취소':open?'⚔ 레이드 입장 (최대 4인 파티 매칭)':cool?'⏱ 클리어 쿨타임 '+fmtClock(R.cd)+' 남음':'🔒 지금은 입장할 수 없습니다');
-  bt.style.cssText='display:block;margin:10px 0;padding:12px 18px;font-size:17px;background:'+(waiting?'#8a5a2a':open?'#7a3ac8':'#555');
-  bt.onclick=()=>{
-    if(waiting){try{NET.ws.send(JSON.stringify({t:'qcancel'}));}catch(e){}NET.q=null;NET.msg='';renderTown();return;}
-    if(!open)return;
-    if(raidBan(P.weapon)){NET.msg=RD_MSG;renderTown();return;}
-    NET.q='waitr';NET.msg='';NET.ws.send(JSON.stringify({t:'qr',n:P.name,lv:P.level,w:P.wheelLevel,dv:P.devCode?1:0}));renderTown();};
-  b.appendChild(bt);
-  b.appendChild(line('<span style="color:#9fb4d8">4명이 모이면 바로 시작하고, 첫 대기자 기준 30초가 지나면 모인 인원으로 시작합니다. 대기 중에는 이 창을 닫지 마세요.</span>'));
+  const cool=on&&R.cd>0,open=on&&R.o&&!cool,waiting=NET.q==='waitr',w2=waiting&&NET.rsz===2;
+  const mkBt=(sz,label)=>{
+    const mine=waiting&&(NET.rsz===2)===(sz===2);
+    const bt=el('button','',mine?'⏳ '+(sz===2?'2인 파티를 모으는 중… ('+(R?R.q2:1)+'/2)':'파티를 모으는 중… ('+(R?R.q:1)+'/4'+(R&&R.qs>=0?' · '+R.qs+'초 뒤 출발':'')+')')+' — 눌러서 취소':open?label:cool?'⏱ 클리어 쿨타임 '+fmtClock(R.cd)+' 남음':'🔒 지금은 입장할 수 없습니다');
+    const dis=waiting&&!mine;
+    bt.style.cssText='display:block;margin:10px 0;padding:12px 18px;font-size:17px;background:'+(mine?'#8a5a2a':open&&!dis?(sz===2?'#3a7ac8':'#7a3ac8'):'#555');
+    bt.onclick=()=>{
+      if(mine){try{NET.ws.send(JSON.stringify({t:'qcancel'}));}catch(e){}NET.q=null;NET.msg='';renderTown();return;}
+      if(!open||dis)return;
+      if(raidBan(P.weapon)){NET.msg=RD_MSG;renderTown();return;}
+      NET.q='waitr';NET.rsz=sz;NET.msg='';NET.ws.send(JSON.stringify({t:'qr',sz:sz,n:P.name,lv:P.level,w:P.wheelLevel,dv:P.devCode?1:0}));renderTown();};
+    b.appendChild(bt);};
+  mkBt(4,'⚔ 레이드 입장 (최대 4인 파티 매칭)');
+  mkBt(2,'⚔ 레이드 2인 큐 (정확히 2명이 모이면 시작)');
+  b.appendChild(line('<span style="color:#9fb4d8">4인 큐: 4명이 모이면 바로 시작하고, 첫 대기자 기준 30초가 지나면 모인 인원으로 시작합니다. 2인 큐: 2명이 모일 때까지 기다렸다가 시작합니다(보스 체력은 동일, '+RD_HP+'). 대기 중에는 이 창을 닫지 마세요.</span>'));
   if(NET.msg)b.appendChild(line('<span style="color:#ffb0b0">'+NET.msg+'</span>'));
   b.appendChild(sec('내 상태'));
   b.appendChild(line('HP '+P.hp+'/'+maxHp()+' &nbsp; 공격력 '+pAtk()+' &nbsp; 방어력 '+pDef()+(raidBan(P.weapon)?' &nbsp; <span style="color:#ff8080">⚠ 장착 중인 무기는 레이드에서 사용할 수 없습니다</span>':'')));

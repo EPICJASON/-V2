@@ -107,7 +107,7 @@ function sendJson(p, obj) {
 function drop(p) {
   if (!players.has(p.id)) return;
   players.delete(p.id);
-  for (const k of [2, 4, 'raid']) { const qi = queues[k].indexOf(p); if (qi >= 0) queues[k].splice(qi, 1); }
+  for (const k of [2, 4, 'raid', 'raid2']) { const qi = queues[k].indexOf(p); if (qi >= 0) queues[k].splice(qi, 1); }
   if (p.room) leaveRoom(p);
   try { p.sock.destroy(); } catch (e) {}
 }
@@ -188,7 +188,7 @@ function onMessage(p, text) {
   // ---- 무한 모드 2인큐 / 스쿼드(4인): 대기열에서 인원을 짝지어 주고, 방 안에서는 서로의 상태만 중계한다
   else if (m.t === 'q2' || m.t === 'q4') {
     p.v = false; if (p.room) leaveRoom(p);
-    for (const k of [2, 4, 'raid']) { const i = queues[k].indexOf(p); if (i >= 0) queues[k].splice(i, 1); }
+    for (const k of [2, 4, 'raid', 'raid2']) { const i = queues[k].indexOf(p); if (i >= 0) queues[k].splice(i, 1); }
     const sz = m.t === 'q4' ? 4 : 2; queues[sz].push(p);
     p.qn = str(m.n, 12) || p.n; p.qlv = num(m.lv, 1, 9999, 1) | 0; p.qw = num(m.w, 0, 20, 0) | 0; p.qdv = m.dv ? 1 : 0;
     matchUp();
@@ -198,11 +198,11 @@ function onMessage(p, text) {
     if (!info.open) { sendJson(p, { t: 'rdno', r: 'closed' }); return; }
     if (cdLeft(p.n, Date.now()) > 0) { sendJson(p, { t: 'rdno', r: 'cool', s: cdLeft(p.n, Date.now()) }); return; }
     p.v = false; if (p.room) leaveRoom(p);
-    for (const k of [2, 4, 'raid']) { const i = queues[k].indexOf(p); if (i >= 0) queues[k].splice(i, 1); }
+    for (const k of [2, 4, 'raid', 'raid2']) { const i = queues[k].indexOf(p); if (i >= 0) queues[k].splice(i, 1); }
     p.qn = str(m.n, 12) || p.n; p.qlv = num(m.lv, 1, 9999, 1) | 0; p.qw = num(m.w, 0, 20, 0) | 0; p.qdv = m.dv ? 1 : 0; p.qt = Date.now();
-    queues.raid.push(p); raidTick(Date.now());
+    (m.sz === 2 ? queues.raid2 : queues.raid).push(p); raidTick(Date.now());
   }
-  else if (m.t === 'qcancel') { for (const k of [2, 4, 'raid']) { const i = queues[k].indexOf(p); if (i >= 0) queues[k].splice(i, 1); } }
+  else if (m.t === 'qcancel') { for (const k of [2, 4, 'raid', 'raid2']) { const i = queues[k].indexOf(p); if (i >= 0) queues[k].splice(i, 1); } }
   else if (m.t === 'rpos' && p.room) {
     const out = { t: 'ppos', i: p.idx, x: num(m.x, 0, 6000, 0), y: num(m.y, 0, 4000, 0), f: m.f ? 1 : 0, hp: num(m.hp, 0, 1e9, 0) | 0, tm: num(m.tm, 0, 1e7, 0), dead: m.dead ? 1 : 0,
       a: num(m.a, 0, 3, 0) | 0, ak: num(m.ak, -7, 7, 0), wk: str(m.wk, 12), wr: num(m.wr, 0, 400, 0) | 0, al: cleanAl(m.al), st: cleanAl(m.st) };
@@ -226,7 +226,7 @@ function cleanAl(a) {
   return a.slice(0, 8).map(x => Array.isArray(x) ? x.slice(0, 12).map(v => typeof v === 'number' ? (isFinite(v) ? Math.round(v * 100) / 100 : 0) : str(v, 24)) : []).filter(x => x.length);
 }
 
-const queues = { 2: [], 4: [], raid: [] };
+const queues = { 2: [], 4: [], raid: [], raid2: [] };
 function matchUp() {
   for (const sz of [2, 4]) {
     const q = queues[sz];
@@ -242,18 +242,19 @@ function matchUp() {
   }
 }
 function raidTick(now) {
-  const q = queues.raid;
+  for (const [q, maxp, strict] of [[queues.raid, RAID_MAXP, false], [queues.raid2, 2, true]]) {   // raid2: 정확히 2명이 모여야 시작(제한 시간 없음)
   for (let i = q.length - 1; i >= 0; i--) if (!players.has(q[i].id)) q.splice(i, 1);
-  if (!q.length) return;
+  if (!q.length) continue;
   const info = raidInfo(now);
-  if (!info.open) { for (const p of q.splice(0)) sendJson(p, { t: 'rdno', r: 'closed' }); return; }
-  while (q.length >= RAID_MAXP || (q.length && now - q[0].qt >= RAID_WAIT)) {
-    const ms = q.splice(0, RAID_MAXP), room = { id: 'r' + (nextId++), members: ms, size: ms.length, raid: true };
+  if (!info.open) { for (const p of q.splice(0)) sendJson(p, { t: 'rdno', r: 'closed' }); continue; }
+  while (q.length >= maxp || (!strict && q.length && now - q[0].qt >= RAID_WAIT)) {
+    const ms = q.splice(0, maxp), room = { id: 'r' + (nextId++), members: ms, size: ms.length, raid: true };
     ms.forEach((p, i) => { p.room = room; p.idx = i; p.ended = false; });
     ms.forEach((p, i) => {
       const mates = ms.filter(o => o !== p).map(o => ({ i: o.idx, n: o.qn, lv: o.qlv, w: o.qw, dv: o.qdv }));
       sendJson(p, { t: 'match', raid: 1, wid: info.wid, role: i === 0 ? 'host' : 'guest', idx: i, size: ms.length, mates });
     });
+  }
   }
 }
 function leaveRoom(p, quiet) {
@@ -270,8 +271,8 @@ setInterval(() => {
   for (const p of players.values()) { p.msgs = 0; if (now - p.last > IDLE_MS) drop(p); }
   const vis = [...players.values()].filter(p => p.v);
   raidTick(now);
-  const rinfo = raidInfo(now), rq = queues.raid, rqs = rq.length ? Math.max(0, Math.ceil((RAID_WAIT - (now - rq[0].qt)) / 1000)) : -1;
-  const rdOf = p => ({ o: rinfo.open ? 1 : 0, s: rinfo.sec, w: rinfo.wid, q: rq.length, in: rq.indexOf(p) >= 0 ? 1 : 0, qs: rqs, al: 1, cd: cdLeft(p.n, now) });
+  const rinfo = raidInfo(now), rq = queues.raid, rq2 = queues.raid2, rqs = rq.length ? Math.max(0, Math.ceil((RAID_WAIT - (now - rq[0].qt)) / 1000)) : -1;
+  const rdOf = p => ({ o: rinfo.open ? 1 : 0, s: rinfo.sec, w: rinfo.wid, q: rq.length, in: rq.indexOf(p) >= 0 || rq2.indexOf(p) >= 0 ? 1 : 0, q2: rq2.length, i2: rq2.indexOf(p) >= 0 ? 1 : 0, qs: rqs, al: 1, cd: cdLeft(p.n, now) });
   const lbJson = JSON.stringify(lbTop());
   for (const p of players.values()) if (p.lbOn && p.lbSent !== lbJson) { p.lbSent = lbJson; sendJson(p, { t: 'lb', l: JSON.parse(lbJson) }); }
   for (const p of players.values()) {
