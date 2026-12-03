@@ -67,6 +67,23 @@ const RAID_WAIT = +process.env.RAID_WAIT_MS || 30000, RAID_MAXP = 4;
 const RAID_COOL = +process.env.RAID_COOL_MS || 10 * 60e3;      // 클리어 후 재입장 대기 (닉네임 기준)
 const raidCd = new Map();                                      // 닉네임 -> 다시 입장 가능한 시각(ms)
 const cdLeft = (name, now) => Math.max(0, Math.ceil(((raidCd.get(name) || 0) - now) / 1000));
+// ---------- 기이한 상점: 한국 시간 정시마다 상품 3개가 바뀌고(모든 플레이어 동일), 재고(1~3)는 서버 전체가 공유
+const SHOP_IDS = ['revive', 'emerald', 'tooth', 'strange', 'woo', 'gamble', 'enh', 'legend', 'temu', 'woo2', 'mystery'];
+const shopCache = new Map();   // 시간(h) -> { it: [[id, 재고]] }
+const shopHour = now => Math.floor((now + 9 * 3600e3) / 3600e3);
+function shopRng(seed) { let a = (seed * 2654435761 + 0x9e3779b9) >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+function shopOf(h) {
+  let s = shopCache.get(h);
+  if (!s) {
+    const rnd = shopRng(h), ids = SHOP_IDS.slice();
+    for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }
+    s = { it: ids.slice(0, 3).map(id => [id, 1 + Math.floor(rnd() * 3)]) };
+    shopCache.set(h, s);
+    for (const k of shopCache.keys()) if (k < h - 1) shopCache.delete(k);
+  }
+  return s;
+}
+function shopView(now) { const h = shopHour(now); return { h, it: shopOf(h).it, left: Math.max(1, Math.ceil((3600e3 - ((now + 9 * 3600e3) % 3600e3)) / 1000)) }; }
 function raidInfo() { return { open: true, wid: 0, sec: 0 }; }
 const CHAT_CD = 3000;         // 채팅 후 3초간 다시 못 침
 const CHAT_MAX = 40;
@@ -184,6 +201,13 @@ function onMessage(p, text) {
     const out = { t: 'chat', id: p.id, n: p.n || '손님', lv: p.lv || 1, m: txt };
     for (const o of players.values()) sendJson(o, out);
   }
+  else if (m.t === 'sh') { p.shOn = !!m.on; p.shSent = null; }
+  else if (m.t === 'sbuy') {   // 기이한 상점 구매: 재고가 남아 있으면 1개 차감하고 성공을 알린다
+    const id = str(m.id, 12), s = shopOf(shopHour(Date.now())), e = s.it.find(x => x[0] === id);
+    if (!e) sendJson(p, { t: 'sres', id, ok: 0, r: 'gone' });
+    else if (e[1] <= 0) sendJson(p, { t: 'sres', id, ok: 0, r: 'sold' });
+    else { e[1]--; sendJson(p, { t: 'sres', id, ok: 1 }); p.shSent = null; for (const o of players.values()) o.shSent = null; }
+  }
   else if (m.t === 'lb') { p.lbOn = !!m.on; p.lbSent = null; }
   // ---- 무한 모드 2인큐 / 스쿼드(4인): 대기열에서 인원을 짝지어 주고, 방 안에서는 서로의 상태만 중계한다
   else if (m.t === 'q2' || m.t === 'q4') {
@@ -273,6 +297,10 @@ setInterval(() => {
   raidTick(now);
   const rinfo = raidInfo(now), rq = queues.raid, rq2 = queues.raid2, rqs = rq.length ? Math.max(0, Math.ceil((RAID_WAIT - (now - rq[0].qt)) / 1000)) : -1;
   const rdOf = p => ({ o: rinfo.open ? 1 : 0, s: rinfo.sec, w: rinfo.wid, q: rq.length, in: rq.indexOf(p) >= 0 || rq2.indexOf(p) >= 0 ? 1 : 0, q2: rq2.length, i2: rq2.indexOf(p) >= 0 ? 1 : 0, qs: rqs, al: 1, cd: cdLeft(p.n, now) });
+  {
+    const sv = shopView(now), sj = JSON.stringify(sv);
+    for (const p of players.values()) if (p.shOn && p.shSent !== sj) { p.shSent = sj; sendJson(p, Object.assign({ t: 'shop' }, sv)); }
+  }
   const lbJson = JSON.stringify(lbTop());
   for (const p of players.values()) if (p.lbOn && p.lbSent !== lbJson) { p.lbSent = lbJson; sendJson(p, { t: 'lb', l: JSON.parse(lbJson) }); }
   for (const p of players.values()) {
