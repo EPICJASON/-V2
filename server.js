@@ -68,7 +68,7 @@ const RAID_COOL = +process.env.RAID_COOL_MS || 10 * 60e3;      // 클리어 후 
 const raidCd = new Map();                                      // 닉네임 -> 다시 입장 가능한 시각(ms)
 const cdLeft = (name, now) => Math.max(0, Math.ceil(((raidCd.get(name) || 0) - now) / 1000));
 // ---------- 기이한 상점: 한국 시간 정시마다 상품 3개가 바뀌고(모든 플레이어 동일), 재고(1~3)는 서버 전체가 공유
-const SHOP_IDS = ['revive', 'emerald', 'tooth', 'strange', 'woo', 'gamble', 'enh', 'legend', 'temu', 'woo2', 'mystery'];
+const SHOP_IDS = ['revive', 'emerald', 'strange', 'woo', 'gamble', 'enh', 'legend', 'temu', 'woo2', 'mystery', 'enh3', 'miser', 'rdreset', 'gunarmor', 'luck20', 'ore'];
 const shopCache = new Map();   // 시간(h) -> { it: [[id, 재고]] }
 const shopHour = now => Math.floor((now + 9 * 3600e3) / 3600e3);
 function shopRng(seed) { let a = (seed * 2654435761 + 0x9e3779b9) >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
@@ -124,7 +124,7 @@ function sendJson(p, obj) {
 function drop(p) {
   if (!players.has(p.id)) return;
   players.delete(p.id);
-  for (const k of [2, 4, 'raid', 'raid2']) { const qi = queues[k].indexOf(p); if (qi >= 0) queues[k].splice(qi, 1); }
+  for (const k of [2, 4, 'raid', 'raid2', 'pvp']) { const qi = queues[k].indexOf(p); if (qi >= 0) queues[k].splice(qi, 1); }
   if (p.room) leaveRoom(p);
   try { p.sock.destroy(); } catch (e) {}
 }
@@ -201,6 +201,7 @@ function onMessage(p, text) {
     const out = { t: 'chat', id: p.id, n: p.n || '손님', lv: p.lv || 1, m: txt };
     for (const o of players.values()) sendJson(o, out);
   }
+  else if (m.t === 'rdreset') { if (p.n) raidCd.delete(p.n); }   // 레이드 쿨타임 초기화 아이템
   else if (m.t === 'sh') { p.shOn = !!m.on; p.shSent = null; }
   else if (m.t === 'sbuy') {   // 기이한 상점 구매: 재고가 남아 있으면 1개 차감하고 성공을 알린다
     const id = str(m.id, 12), s = shopOf(shopHour(Date.now())), e = s.it.find(x => x[0] === id);
@@ -212,21 +213,27 @@ function onMessage(p, text) {
   // ---- 무한 모드 2인큐 / 스쿼드(4인): 대기열에서 인원을 짝지어 주고, 방 안에서는 서로의 상태만 중계한다
   else if (m.t === 'q2' || m.t === 'q4') {
     p.v = false; if (p.room) leaveRoom(p);
-    for (const k of [2, 4, 'raid', 'raid2']) { const i = queues[k].indexOf(p); if (i >= 0) queues[k].splice(i, 1); }
+    for (const k of [2, 4, 'raid', 'raid2', 'pvp']) { const i = queues[k].indexOf(p); if (i >= 0) queues[k].splice(i, 1); }
     const sz = m.t === 'q4' ? 4 : 2; queues[sz].push(p);
     p.qn = str(m.n, 12) || p.n; p.qlv = num(m.lv, 1, 9999, 1) | 0; p.qw = num(m.w, 0, 20, 0) | 0; p.qdv = m.dv ? 1 : 0;
     matchUp();
+  }
+  else if (m.t === 'qp') {   // 결투(PvP 1:1) 대기열: 정확히 2명이 모이면 시작
+    p.v = false; if (p.room) leaveRoom(p);
+    for (const k of [2, 4, 'raid', 'raid2', 'pvp']) { const i = queues[k].indexOf(p); if (i >= 0) queues[k].splice(i, 1); }
+    p.qn = str(m.n, 12) || p.n; p.qlv = num(m.lv, 1, 9999, 1) | 0; p.qw = num(m.w, 0, 20, 0) | 0; p.qdv = m.dv ? 1 : 0; p.qdp = num(m.dp, 0, 1e7, 0) | 0;
+    queues.pvp.push(p); matchUp();
   }
   else if (m.t === 'qr') {   // 레이드 대기열 (열려 있는 시간에만)
     const info = raidInfo(Date.now());
     if (!info.open) { sendJson(p, { t: 'rdno', r: 'closed' }); return; }
     if (cdLeft(p.n, Date.now()) > 0) { sendJson(p, { t: 'rdno', r: 'cool', s: cdLeft(p.n, Date.now()) }); return; }
     p.v = false; if (p.room) leaveRoom(p);
-    for (const k of [2, 4, 'raid', 'raid2']) { const i = queues[k].indexOf(p); if (i >= 0) queues[k].splice(i, 1); }
+    for (const k of [2, 4, 'raid', 'raid2', 'pvp']) { const i = queues[k].indexOf(p); if (i >= 0) queues[k].splice(i, 1); }
     p.qn = str(m.n, 12) || p.n; p.qlv = num(m.lv, 1, 9999, 1) | 0; p.qw = num(m.w, 0, 20, 0) | 0; p.qdv = m.dv ? 1 : 0; p.qt = Date.now();
     (m.sz === 2 ? queues.raid2 : queues.raid).push(p); raidTick(Date.now());
   }
-  else if (m.t === 'qcancel') { for (const k of [2, 4, 'raid', 'raid2']) { const i = queues[k].indexOf(p); if (i >= 0) queues[k].splice(i, 1); } }
+  else if (m.t === 'qcancel') { for (const k of [2, 4, 'raid', 'raid2', 'pvp']) { const i = queues[k].indexOf(p); if (i >= 0) queues[k].splice(i, 1); } }
   else if (m.t === 'rpos' && p.room) {
     const out = { t: 'ppos', i: p.idx, x: num(m.x, 0, 6000, 0), y: num(m.y, 0, 4000, 0), f: m.f ? 1 : 0, hp: num(m.hp, 0, 1e9, 0) | 0, tm: num(m.tm, 0, 1e7, 0), dead: m.dead ? 1 : 0,
       a: num(m.a, 0, 3, 0) | 0, ak: num(m.ak, -7, 7, 0), wk: str(m.wk, 12), wr: num(m.wr, 0, 400, 0) | 0, al: cleanAl(m.al), st: cleanAl(m.st) };
@@ -250,17 +257,17 @@ function cleanAl(a) {
   return a.slice(0, 8).map(x => Array.isArray(x) ? x.slice(0, 12).map(v => typeof v === 'number' ? (isFinite(v) ? Math.round(v * 100) / 100 : 0) : str(v, 24)) : []).filter(x => x.length);
 }
 
-const queues = { 2: [], 4: [], raid: [], raid2: [] };
+const queues = { 2: [], 4: [], raid: [], raid2: [], pvp: [] };
 function matchUp() {
-  for (const sz of [2, 4]) {
-    const q = queues[sz];
+  for (const sz of [2, 4, 'pvp']) {
+    const q = queues[sz], pv = sz === 'pvp', n = pv ? 2 : sz;
     for (let i = q.length - 1; i >= 0; i--) if (!players.has(q[i].id)) q.splice(i, 1);
-    while (q.length >= sz) {
-      const ms = q.splice(0, sz), room = { id: 'r' + (nextId++), members: ms, size: sz };
+    while (q.length >= n) {
+      const ms = q.splice(0, n), room = { id: 'r' + (nextId++), members: ms, size: n, pvp: pv };
       ms.forEach((p, i) => { p.room = room; p.idx = i; p.ended = false; });
       ms.forEach((p, i) => {
-        const mates = ms.filter(o => o !== p).map(o => ({ i: o.idx, n: o.qn, lv: o.qlv, w: o.qw, dv: o.qdv }));
-        sendJson(p, { t: 'match', role: i === 0 ? 'host' : 'guest', idx: i, size: sz, mates, n: mates[0].n, lv: mates[0].lv, w: mates[0].w, dv: mates[0].dv });
+        const mates = ms.filter(o => o !== p).map(o => ({ i: o.idx, n: o.qn, lv: o.qlv, w: o.qw, dv: o.qdv, dp: o.qdp || 0 }));
+        sendJson(p, { t: 'match', role: i === 0 ? 'host' : 'guest', idx: i, size: n, pvp: pv ? 1 : 0, mates, n: mates[0].n, lv: mates[0].lv, w: mates[0].w, dv: mates[0].dv });
       });
     }
   }
