@@ -2242,6 +2242,7 @@ function updateCam(){cam.x=clamp(g.px-W/2,0,WW-W);cam.y=clamp(g.py-H/2,0,WH-H);}
 function banner(s,c){V.banner={s,c:c||'#fff',t:4.5};}
 
 function goVillage(msg,doorId){
+  if(NET.q==='in')NET.q=null;   // 지난 경기(협동·결투)가 끝났으면 대기 상태 해제
   $('town').style.display='none';
   resetCommon();setVillageBounds();
   g.mode='VILLAGE';g.mine=false;g.curStage=clamp(stage,1,14);g.ending=false;
@@ -2992,6 +2993,9 @@ function pvTick(dt){
   if(!g.enemies.includes(e))g.enemies.push(e);
   if(m){e.x=m.x;e.y=m.y;e.kx=0;e.ky=0;e.hp=Math.max(1,m.hp||1);e.maxHp=Math.max(e.hp,V2.omh||e.hp);}
   V2.infoT-=dt;if(V2.infoT<=0&&m){V2.infoT=1;coSend({k:'pvi',mh:maxHp(),dp:P.duel|0},m.i);}
+  V2.pT=(V2.pT||0)-dt;
+  if(V2.pT<=0&&m){V2.pT=.05;   // 내 투사체를 상대 화면에도 보이게 20번/초 전송 (위치+속도, 받는 쪽이 이어서 움직임)
+    coSend({k:'pvp',p:g.projs.slice(0,40).map(q=>[Math.round(q.x),Math.round(q.y),Math.round(q.vx),Math.round(q.vy),Math.round(q.r||7),q.c||'#ffd24a',(q.stone?1:0)|(q.debris?2:0)|(q.needle?4:0)|((q.bullet||q.kb)?8:0)|(q.mace?16:0)|(q.chair?32:0)|(q.sniper?64:0),+(q.life||0).toFixed(2)])},m.i);}
   if(V2.over)return;
   if(V2.cd>0){V2.cd-=dt;g.invuln=Math.max(g.invuln,.2);e.stun=0;}
   else if(e.stun>0&&m){coSend({k:'pvs',t:Math.min(3,e.stun)},m.i);e.stun=0;}
@@ -3009,6 +3013,7 @@ function pvRecv(d,from){
   else if(d.k==='pvs'){if(!V2.over&&V2.cd<=0){g.pStun=Math.max(g.pStun,Math.min(3,+d.t||0));ftext(g.px,g.py-70,'스턴!','#c070ff',22);}}
   else if(d.k==='pvi'){V2.omh=Math.max(1,+d.mh||0);const m=mates()[0];if(m)m.dp=d.dp|0;}
   else if(d.k==='pvw'){if(!V2.over)pvWin(false);}
+  else if(d.k==='pvp'){V2.op=Array.isArray(d.p)?d.p.slice(0,40):[];V2.opT=g.clock;}
 }
 function pvFinish(win,forfeit,delta,before){
   const V2=g.pv,I=g.inf;
@@ -3032,6 +3037,7 @@ function pvLose(forfeit){
 }
 function drawPvFx(){
   const V2=g.pv;if(!V2)return;
+  drawPvProjs();
   const m=mates()[0];
   if(V2.cd>0){const n=Math.ceil(V2.cd);txt(String(n),W/2,AY+AH/2,90,'rgba(255,255,255,.85)',true,'center');txt('결투 준비!',W/2,AY+AH/2+44,22,'#ffd75a',true,'center');}
   else if(g.inf.t<4.5&&!V2.over)txt('FIGHT!',W/2,AY+AH/2,70,'rgba(255,90,90,'+clamp(1-(g.inf.t-3)/1.5,0,1)+')',true,'center');
@@ -3040,6 +3046,21 @@ function drawPvFx(){
     rrect(x-8,y-6,w+16,60,8,'rgba(12,14,26,.92)');
     txt('상대: '+(m.n||'?')+'  Lv.'+(m.lv||1)+'  ['+duelTier(m.dp|0)+' · '+(m.dp|0)+'점]',W/2,y+12,14,'#ffd0d0',true,'center');
     bar(x,y+20,w,18,ratio,'#e0503c');txt('HP '+Math.max(0,Math.round(m.hp||0))+' / '+Math.round(V2.omh||m.hp||0),W/2,y+34,12,'#fff',true,'center');
+  }
+}
+function drawPvProjs(){   // 상대가 쏜 투사체 (표시 전용 — 실제 피해는 상대 쪽에서 계산해 전송됨)
+  const V2=g.pv;if(!V2||!V2.op||V2.over)return;
+  const dt=Math.min(.3,g.clock-V2.opT);
+  for(const a of V2.op){
+    if(dt>a[7])continue;
+    const vx=a[2],vy=a[3],x=a[0]+vx*dt,y=a[1]+vy*dt,r=a[4],f=a[6],c=a[5];
+    if(f&32){const rot=g.clock*20;ctx.save();ctx.translate(x,y);ctx.rotate(rot);ctx.translate(-x,-y);wheelchairMan(x,y+28,.5,0,rot,true,false);ctx.restore();}
+    else if(f&4){ln(x-vx*.035,y-vy*.035,x,y,4,'#7bdc5a');circ(x,y,4,'#d8ffc0');}
+    else if(f&64)ln(x-vx*.05,y-vy*.05,x,y,5,'#ff4040');
+    else if(f&16)maceSprite(x,y,r,g.clock*24);
+    else if(f&8)ln(x-vx*.012,y-vy*.012,x,y,4,c);
+    else if(f&1){circ(x,y,r,(f&2)?'#8a6a48':'#a0a0a0');circ(x-3,y-3,r*.4,(f&2)?'#c8a070':'#d0d0d0');}
+    else{circ(x,y,7,c);circ(x,y,3,'#fff');}
   }
 }
 function drawPvResult(){
@@ -3078,7 +3099,7 @@ function buildPvp(b){
     if(waiting){try{NET.ws.send(JSON.stringify({t:'qcancel'}));}catch(e){}NET.q=null;NET.msg='';renderTown();return;}
     if(!SERVER_URL){NET.msg='온라인 서버가 설정되어 있지 않습니다. (서버 주소 필요)';renderTown();return;}
     if(!on){NET.msg='서버에 연결되지 않았습니다. 잠시 후 다시 시도하세요.';renderTown();return;}
-    if(NET.q&&NET.q!=='waitp'){NET.msg='다른 대기열에 있습니다. 먼저 취소하세요.';renderTown();return;}
+    if(NET.q==='wait'||NET.q==='wait4'||NET.q==='waitr'){NET.msg='다른 대기열에 있습니다. 먼저 취소하세요.';renderTown();return;}
     if(pvBan(P.weapon)){NET.msg=PV_MSG;renderTown();return;}
     NET.q='waitp';NET.msg='';NET.ws.send(JSON.stringify({t:'qp',n:P.name,lv:P.level,w:P.wheelLevel,dv:P.devCode?1:0,dp:d}));renderTown();};
   b.appendChild(bt);
