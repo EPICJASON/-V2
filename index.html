@@ -37,6 +37,10 @@
   #rot{position:fixed;left:0;top:0;width:100%;height:100%;background:#0b0c14;color:#fff;z-index:999;display:none;align-items:center;justify-content:center;font-size:20px;text-align:center}
   #codeBtn{position:absolute;right:178px;bottom:8px;z-index:50;height:28px;padding:0 10px;background:#3c3c50;font-size:12px;opacity:.85}
   #codeModal{background:rgba(0,0,0,.75);z-index:61}
+  #npcModal{background:rgba(0,0,0,.6);z-index:62}
+  #npcBox{position:absolute;left:250px;top:130px;width:460px;background:#16182c;border:2px solid #e0b868;border-radius:12px;padding:18px;box-sizing:border-box;color:#eee;font-size:15px;line-height:1.5}
+  #npcBox button{margin:8px 6px 0 0;padding:8px 16px;border:0;border-radius:8px;background:#c8892a;color:#fff;font-size:15px;cursor:pointer}
+  #npcBox button:disabled{background:#555;cursor:default}
   #codeBox{position:absolute;left:300px;top:170px;width:360px;background:#14162a;border:2px solid #6a6aa0;border-radius:10px;padding:18px;box-sizing:border-box;color:#eee}
   #chatIn{display:none;position:fixed;left:50%;bottom:10px;transform:translateX(-50%);width:min(520px,92vw);box-sizing:border-box;padding:9px 12px;font-size:16px;background:rgba(16,16,26,.96);color:#fff;border:2px solid #7ac;border-radius:8px;z-index:30}
   #codeIn{width:100%;box-sizing:border-box;padding:8px;font-size:16px;margin:8px 0;background:#10101a;color:#fff;border:1px solid #666;border-radius:6px}
@@ -94,6 +98,7 @@
     <div id="mrow"><button id="m1">1<br>회복</button><button id="m2">2<br>행운</button><button id="m3">3<br>힘</button><button id="m4">4<br>부활</button><button id="m5">5<br>물약</button><button id="mI">인벤</button><button id="mP">일시<br>정지</button><button id="mT">이동</button></div>
   </div>
   <button id="codeBtn">🔑 코드 입력</button>
+  <div id="npcModal" class="ov"><div id="npcBox"></div></div>
   <div id="codeModal" class="ov">
     <div id="codeBox">
       <h3 style="margin:0 0 6px">🔑 코드 입력</h3>
@@ -231,7 +236,7 @@ let world2Open=false,w2Next=1,world3Open=false,w3Next=1,world4Open=false;   // 2
 let maxCleared=0,mineNext=1,towerNext=1,raidAt=[0,0,0,0,0];   // 던전 단계별 마지막 클리어 시각(ms), 0=미클리어. 해금 조건(가장 높이 클리어한 스테이지) / 다음 광산 층
 const GAMBLE_SWORD=()=>mk('도박의 검','WEAPON','LEGEND',1500,{atk:9,luckAura:true});
 function newPlayer(name){
-  const p={name,level:1,xp:0,hp:0,coins:100,wheelLevel:0,weapon:WEAPONS.BASIC[0](),armor:ARMORS.BASIC[0](),wheelWeapon:null,wheelPart:null,bag:[],mats:{},potions:[0,0,0],revive:0,strange:0,enh:0,enh3:0,rdReset:0,orePick:0,luckActive:false,powerTime:0,titles:[],titleEq:null};
+  const p={name,level:1,xp:0,hp:0,coins:100,wheelLevel:0,weapon:WEAPONS.BASIC[0](),armor:ARMORS.BASIC[0](),wheelWeapon:null,wheelPart:null,cc:[],ccEq:null,bag:[],mats:{},potions:[0,0,0],revive:0,strange:0,enh:0,enh3:0,rdReset:0,orePick:0,luckActive:false,powerTime:0,titles:[],titleEq:null};
   p.hp=maxHp(p);return p;
 }
 const maxHp=(p=P)=>100+(p.level-1)*15+p.wheelLevel*10+(p.wheelPart?p.wheelPart.hpBonus:0)+(p.armor?p.armor.hpBonus||0:0);
@@ -317,14 +322,35 @@ function fighter(x,y,s,shirt,hair,pose,right,band){
   ctx.restore();
 }
 
-function wheelchairMan(x,y,s,lvl,rot,right,gun,dev){
+// ============================================================ 휠체어 색상 (커스터마이징 샵)
+const CHAIR_GR={N:{label:'일반',color:'#d8d8d8'},R:{label:'레어',color:'#5ab4ff'},L:{label:'전설',color:'#ffb43c'}};
+const CHAIR_COLORS=[
+  {id:'red',n:'빨강',gr:'N',c:['#e03030']},{id:'orange',n:'주황',gr:'N',c:['#f08a20']},{id:'yellow',n:'노랑',gr:'N',c:['#f2d22a']},
+  {id:'blue',n:'파랑',gr:'N',c:['#2f6fe8']},{id:'purple',n:'보라',gr:'N',c:['#8a3fd8']},{id:'pink',n:'핑크',gr:'N',c:['#ff7ab8']},{id:'lime',n:'연두',gr:'N',c:['#8ae02a']},
+  {id:'rb',n:'빨강-파랑 그라데이션',gr:'R',c:['#e03030','#2f6fe8']},{id:'yg',n:'노랑-초록 그라데이션',gr:'R',c:['#f2d22a','#2fb84a']},{id:'pkb',n:'핑크-파랑 그라데이션',gr:'R',c:['#ff7ab8','#2f6fe8']},
+  {id:'rainbow',n:'무지개색',gr:'L',c:['#ff3030','#ff9a1a','#ffe83b','#3bdc5a','#3b9bff','#8a4bff','#ff4bd2']},{id:'bw',n:'검정-하양 그라데이션',gr:'L',c:['#050505','#ffffff']}
+];
+const CC_BY={};CHAIR_COLORS.forEach(c=>CC_BY[c.id]=c);
+const CC_DRAW=100000,CC_PICK=500000,CC_RATE={N:.7,R:.2,L:.1};
+const ccList=()=>{if(!P.cc)P.cc=[];return P.cc;};
+function ccRoll(r){   // r: 0~1 난수 → 색상 (일반 70% / 레어 20% / 전설 10%, 같은 등급 안에서는 균등)
+  const gr=r<.7?'N':r<.9?'R':'L',pool=CHAIR_COLORS.filter(c=>c.gr===gr);
+  return pool[Math.min(pool.length-1,Math.floor(((gr==='N'?r/.7:gr==='R'?(r-.7)/.2:(r-.9)/.1))*pool.length))];
+}
+function ccFill(cd,x0,y0,x1,y1){
+  if(cd.c.length===1)return cd.c[0];
+  const gr=ctx.createLinearGradient(x0,y0,x1,y1);cd.c.forEach((col,i)=>gr.addColorStop(i/(cd.c.length-1),col));return gr;
+}
+function ccCss(cd){return cd.c.length===1?cd.c[0]:'linear-gradient(90deg,'+cd.c.join(',')+')';}
+function wheelchairMan(x,y,s,lvl,rot,right,gun,dev,cc){
   ctx.save();ctx.translate(x,y);ctx.scale(right?s:-s,s);
-  const frame=dev?'#22e060':lvl>=9?'#ff3cc8':lvl>=6?'#3cdcff':lvl>=3?'#d2d7e1':'#787d87';
+  const ccd=cc&&CC_BY[cc];
+  const frame=ccd?ccFill(ccd,-34,-96,34,-6):dev?'#22e060':lvl>=9?'#ff3cc8':lvl>=6?'#3cdcff':lvl>=3?'#d2d7e1':'#787d87';
   ctx.fillStyle='rgba(0,0,0,.24)';ctx.beginPath();ctx.ellipse(2,0,38,5,0,0,Math.PI*2);ctx.fill();
-  if(lvl>=6){ctx.fillStyle=lvl>=9?'rgba(255,60,200,.2)':'rgba(60,220,255,.2)';ctx.beginPath();ctx.ellipse(4,-52,50,52,0,0,Math.PI*2);ctx.fill();}
+  if(lvl>=6){ctx.save();if(ccd){ctx.globalAlpha=.28;ctx.fillStyle=ccFill(ccd,-46,-104,54,0);}else ctx.fillStyle=lvl>=9?'rgba(255,60,200,.2)':'rgba(60,220,255,.2)';ctx.beginPath();ctx.ellipse(4,-52,50,52,0,0,Math.PI*2);ctx.fill();ctx.restore();}
   circ(26,-8,8,dev?'#050505':'#1e1e1e');circ(26,-8,3,frame);
   ln(-16,-46,18,-46,6,frame);ln(-16,-46,-20,-86,6,frame);ln(-20,-86,-32,-86,5,frame);ln(18,-46,28,-18,5,frame);ln(18,-46,26,-8,4,frame);ln(-6,-24,-6,-46,4,frame);
-  const pants=dev?'#0a0a0a':'#323c5f',skin='#f6d0aa',shirt=dev?'#0d0d0d':lvl>=9?'#46465c':'#4682e6';
+  const pants=dev?'#0a0a0a':'#323c5f',skin='#f6d0aa',shirt=ccd?ccFill(ccd,-20,-96,6,-46):dev?'#0d0d0d':lvl>=9?'#46465c':'#4682e6';
   ln(-8,-50,22,-52,10,pants);ln(22,-52,30,-18,9,pants);circ(33,-14,6,'#e1e1e1');
   rrect(-20,-96,26,50,12,shirt);
   circ(-5,-110,13,skin);
@@ -1595,6 +1621,7 @@ function killEnemy(e){
   wpKill(e);
   if(g.killBy!=null&&g.host&&!e.boss)coSend({k:'kill',x:Math.round(e.x),y:Math.round(e.y),n:e.name,sh:e.shirt,h:e.hair,bat:e.bat?1:0,s:e.s||g.curStage,dm:e.dmg,sp:e.sp||null},g.killBy);
   const i=g.enemies.indexOf(e);if(i>=0)g.enemies.splice(i,1);
+  try{qKill(e);tjKill(e);}catch(er){}
   if(e.rb){g.enemies.length=0;g.queue.length=0;g.eps.length=0;g.noPass=false;rdWin();return;}
   if(e.trio&&!g.enemies.some(x=>x.trio)&&!g.queue.some(x=>x.trio)){g.enemies.length=0;g.queue.length=0;g.eps.length=0;}   // 셋 다 쓰러뜨림: 남은 일진 정리 → 클리어
   if(e.gt){g.noPass=false;g.enemies.length=0;g.queue.length=0;g.eps.length=0;startGtStory('end');}   // 강태 처치 → 엔딩 스토리
@@ -1820,7 +1847,7 @@ function giveMain(gr){
   }
   const m=Math.random()<.5?pickNew(gr):MATS[gr][rnd(2)],q=1+rnd(3);addMat(m,q);dropLine('['+GR[gr].label+'] '+m+' ×'+q,GR[gr].color);
 }
-function onClear(){onClear0();checkTitles();}
+function onClear(){onClear0();try{if(!g.mine&&!g.alt)qClear();}catch(e){}checkTitles();}
 function onClear0(){
   g.mode='CLEAR';g.dropLines=[];
   if(P.luckActive&&Math.random()<.05){const yj=mkYejian();P.bag.push(yj);dropLine('★ [전설] '+yj.name+' — '+stat(yj),GR.LEGEND.color);}
@@ -2001,7 +2028,7 @@ function maceSprite(x,y,r,rot){   // 철퇴 머리: 쇠공 + 가시
 }
 function drawPlayerSprite(){
   if(g.invuln>0&&(Math.floor(g.invuln*20)%2===0))return;
-  wheelchairMan(g.px,g.py+30,.62,P.wheelLevel,g.wheelRot,g.mx>=g.px,!!P.wheelWeapon,!!P.devCode);
+  wheelchairMan(g.px,g.py+30,.62,P.wheelLevel,g.wheelRot,g.mx>=g.px,!!P.wheelWeapon,!!P.devCode,P.ccEq);
   const wk=P.weapon,sk=wk&&wk.skill;
   if(sk==='ak'){ // AK47: 항상 조준 방향으로 총을 든다
     const ca=Math.cos(g.aim),sa=Math.sin(g.aim),gx=g.px+ca*14,gy=g.py-6+sa*14;
@@ -2303,7 +2330,7 @@ function drawDead(){
   drawBtn('나가기 (Enter)','#c84646');
 }
 // ============================================================ 마을 (걸어 다니는 월드)
-const WW=3240,WH=1200;
+const WW=3660,WH0=1200,TOWN_H=3600;let WH=WH0;   // 스테이지 30을 클리어하면 마을 아래로 휠체어타운이 이어진다 (WH 가 3600 으로 늘어남)
 const B={x0:AX,y0:AY,x1:AX+AW,y1:AY+AH,obs:null};          // 현재 이동 가능 영역 (전투 = 아레나, 마을 = 월드) + 장애물
 const cam={x:0,y:0};
 const V={near:null,banner:null,ilT:70,ilActive:false,ilLife:0,last:null,trained:false};
@@ -2316,6 +2343,7 @@ const BUILDINGS=[
   {id:'world3',name:'3세계',x:2380,y:90,w:360,h:390,door:{x:2470,y:480,w:180,h:50},c:'#8a0a18'},
   {id:'rdhall',name:'레이드',x:2800,y:90,w:360,h:390,door:{x:2890,y:480,w:180,h:50},c:'#3a2a5a'},
   {id:'world4',name:'4세계',x:2800,y:770,w:360,h:240,door:{x:2890,y:1010,w:180,h:50},c:'#2a1a4a'},
+  {id:'chair',name:'커스터마이징 샵',x:3220,y:770,w:360,h:240,door:{x:3310,y:1010,w:180,h:50},c:'#7a2a6a'},
   {id:'odd',name:'기이한 상점',x:2380,y:770,w:360,h:240,door:{x:2470,y:1010,w:180,h:50},c:'#1f5a4a'},
   {id:'pvp',name:'결투장',x:1960,y:770,w:360,h:240,door:{x:2050,y:1010,w:180,h:50},c:'#8a2a2a'},
   {id:'mine',name:'광산',x:120,y:760,w:380,h:200,door:{x:240,y:960,w:140,h:50},lock:5,c:'#9a8a70'},
@@ -2326,14 +2354,405 @@ const BUILDINGS=[
 const BLOCKS=[{x:600,y:1090,w:330,h:110},{x:1050,y:1090,w:220,h:110},{x:1390,y:760,w:110,h:440}];
 const FOUNTAIN={x:900,y:540,w:120,h:90};
 const ALLEYS=[{x:930,w:120},{x:1270,w:120}];
-B.village=[].concat(BUILDINGS,BLOCKS,[FOUNTAIN]);
+
+// ============================================================ 휠체어타운 (스테이지 30 클리어 후 열리는 확장 마을)
+// 모든 플레이어에게 똑같이 보이도록 지형·NPC 경로·떠돌이 주민은 전부 '고정 시드 + 현재 시각'으로만 결정된다 (서버 동기화 불필요).
+const townOpen=()=>maxCleared>=30;
+const TX=[60,660,990,1330,1960,2560,3160,3600],TY=[1330,1900,2480,3060,3540];   // 가로·세로 도로의 중심선 (폭 120) — 위쪽 골목길 2곳(990, 1330)과 이어진다
+const TOWN_WALL=[{x:0,y:1200,w:930,h:40},{x:1050,y:1200,w:220,h:40},{x:1390,y:1200,w:WW-1390,h:40}];
+const TOWN_OBS=[],TOWN_ITEMS=[],TOWN_LOTS=[],TOWN_NPC=[],TOWN_CARS=[];
+const SHOP_NAMES=['편의점','빵집','카페','약국','꽃집','서점','분식집','미용실','세탁소','문구점','안경점','정육점'];
+function tRng(seed){let a=seed>>>0;return()=>{a=(a+0x6D2B79F5)>>>0;let t=a;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296;};}
+function h32(n){n=(n|0)^0x9E3779B9;n^=n>>>16;n=Math.imul(n,0x85EBCA6B);n^=n>>>13;n=Math.imul(n,0xC2B2AE35);n^=n>>>16;n=Math.imul(n,0x27D4EB2F);n^=n>>>15;return n>>>0;}
+function mkRoute(R,legs,spLo,spHi,restP,restHi){   // 격자 도로를 무작위로 걷다가 출발점으로 돌아오는 루프 경로 (R 이 같으면 항상 같은 경로)
+  const rr=(a,b)=>a+R()*(b-a),pick=a=>a[Math.floor(R()*a.length)];
+  const ox=rr(-26,26),oy=rr(-26,26),NI=TX.length,NJ=TY.length;
+  let ci=Math.floor(R()*NI),cj=Math.floor(R()*NJ);const si=ci,sj=cj;let pi=-1,pj=-1;const nodes=[[ci,cj]];
+  for(let leg=0;leg<legs;leg++){
+    let nb=[[ci+1,cj],[ci-1,cj],[ci,cj+1],[ci,cj-1]].filter(q=>q[0]>=0&&q[0]<NI&&q[1]>=0&&q[1]<NJ);
+    const nb2=nb.filter(q=>!(q[0]===pi&&q[1]===pj));if(nb2.length)nb=nb2;
+    const q=pick(nb);pi=ci;pj=cj;ci=q[0];cj=q[1];nodes.push([ci,cj]);
+  }
+  while(ci!==si){ci+=ci<si?1:-1;nodes.push([ci,cj]);}
+  while(cj!==sj){cj+=cj<sj?1:-1;nodes.push([ci,cj]);}
+  const base=rr(spLo,spHi),segs=[];let T=0;
+  for(let q=0;q<nodes.length-1;q++){
+    const a=[TX[nodes[q][0]]+ox,TY[nodes[q][1]]+oy],b=[TX[nodes[q+1][0]]+ox,TY[nodes[q+1][1]]+oy];
+    const len=Math.hypot(b[0]-a[0],b[1]-a[1]),pause=R()<restP?0:rr(1,restHi),dur=len/(base*rr(.85,1.15));segs.push({a,b,pause,dur});T+=pause+dur;
+  }
+  return {segs,T,ph:rr(0,T)};
+}
+function genTown(){
+  const R=tRng(20261209),rr=(a,b)=>a+R()*(b-a),pick=a=>a[Math.floor(R()*a.length)];
+  const roofs=['#8a3a2a','#3a5a8a','#5a7a3a','#7a4a8a','#8a6a2a','#2a6a6a'],walls=['#d8c8a8','#c8d0d8','#e0b8a0','#b8d0b8','#d8d0e8','#e8dca0'];
+  for(let i=0;i<TX.length-1;i++)for(let j=0;j<TY.length-1;j++){
+    const L={x:TX[i]+70,y:TY[j]+70,w:TX[i+1]-TX[i]-140,h:TY[j+1]-TY[j]-140,occ:[]};
+    const plaza=i===3&&j===1;
+    const r=R(),type=plaza?'plaza':L.w<260?(r<.5?'park':'houses'):r<.3?'park':r<.65?'houses':r<.82?'apartment':'shops';
+    L.type=type;L.ground=type==='park'||type==='plaza'?'#2f5d3b':type==='houses'?'#34513a':'#3a4150';TOWN_LOTS.push(L);
+    const fits=(x,y,w,h)=>x>=L.x+6&&y>=L.y+6&&x+w<=L.x+L.w-6&&y+h<=L.y+L.h-6&&!L.occ.some(o=>x<o.x+o.w+12&&x+w+12>o.x&&y<o.y+o.h+12&&y+h+12>o.y);
+    const put=(o,fp)=>{TOWN_ITEMS.push(o);L.occ.push(fp);};
+    const tree=(tries)=>{for(let t=0;t<(tries||25);t++){const cx=rr(L.x+30,L.x+L.w-30),cy=rr(L.y+50,L.y+L.h-14);if(fits(cx-22,cy-24,44,28)){put({k:'tree',x:cx,y:cy,s:rr(.85,1.25),by:cy},{x:cx-22,y:cy-24,w:44,h:28});TOWN_OBS.push({x:cx-8,y:cy-8,w:16,h:10});return true;}}return false;};
+    const bench=(tries)=>{for(let t=0;t<(tries||25);t++){const x=rr(L.x+8,L.x+L.w-64),y=rr(L.y+20,L.y+L.h-26);if(fits(x,y,56,18)){put({k:'bench',x,y,w:56,h:18,by:y+18},{x,y,w:56,h:18});TOWN_OBS.push({x,y,w:56,h:18});return true;}}return false;};
+    const flowers=n=>{for(let t=0;t<n;t++){const x=rr(L.x+10,L.x+L.w-10),y=rr(L.y+10,L.y+L.h-10);if(!L.occ.some(o=>x>o.x-4&&x<o.x+o.w+4&&y>o.y-4&&y<o.y+o.h+4))TOWN_ITEMS.push({k:'flower',x,y,c:pick(['#ff7a9a','#ffd75a','#ffffff','#c88aff']),by:y});};};
+    const lamp=(x,y)=>TOWN_ITEMS.push({k:'lamp',x,y,by:y});
+    const house=(x,y,w,h)=>{put({k:'house',x,y,w,h,c1:pick(walls),c2:pick(roofs),by:y+h},{x:x-10,y:y-44,w:w+20,h:h+44});TOWN_OBS.push({x,y,w,h});};
+    if(type==='plaza'){
+      const f={x:L.x+L.w/2-60,y:L.y+L.h/2-60,w:120,h:90};TOWN_ITEMS.push({k:'fountain',x:f.x,y:f.y,w:f.w,h:f.h,by:f.y+f.h});L.occ.push({x:f.x-20,y:f.y-20,w:f.w+40,h:f.h+40});TOWN_OBS.push({x:f.x,y:f.y+30,w:f.w,h:60});
+      for(const [bx,by] of [[f.x-110,f.y+30],[f.x+f.w+54,f.y+30]]){TOWN_ITEMS.push({k:'bench',x:bx,y:by,w:56,h:18,by:by+18});L.occ.push({x:bx,y:by,w:56,h:18});TOWN_OBS.push({x:bx,y:by,w:56,h:18});}
+      for(let k=0;k<6;k++)tree(40);bench(10);flowers(30);lamp(L.x+20,L.y+L.h-8);lamp(L.x+L.w-20,L.y+L.h-8);
+    }else if(type==='park'){
+      const nt=Math.max(3,Math.floor(L.w*L.h/16000));for(let k=0;k<nt;k++)tree();for(let k=0;k<3;k++)bench();flowers(24);lamp(L.x+14,L.y+L.h-8);
+    }else if(type==='houses'){
+      const hw=Math.max(1,Math.floor(L.w/180)),hh=Math.max(1,Math.floor(L.h/200));
+      for(let a=0;a<hw;a++)for(let b=0;b<hh;b++){
+        if(R()<.12)continue;const w=rr(110,140),h=rr(80,100),cw=L.w/hw,ch=L.h/hh;
+        const x=L.x+a*cw+(cw-w)/2+rr(-8,8),y=L.y+b*ch+Math.max(52,(ch-h)/2+rr(-6,6));
+        if(fits(x,y,w,h))house(x,y,w,h);
+      }
+      for(let k=0;k<3;k++)tree();for(let k=0;k<2;k++)bench();flowers(10);
+    }else if(type==='apartment'){
+      const w=Math.min(L.w-40,320),h=150,x=L.x+(L.w-w)/2,y=L.y+60;
+      if(fits(x,y,w,h)){put({k:'apt',x,y,w,h,c1:pick(['#4a4f66','#5a4a5e','#3e5a66']),by:y+h},{x:x-10,y:y-20,w:w+20,h:h+20});TOWN_OBS.push({x,y,w,h});}
+      for(let k=0;k<4;k++)tree();bench();flowers(8);
+    }else{   // shops
+      const n=Math.max(1,Math.floor(L.w/170)),cw=L.w/n;
+      for(let a=0;a<n;a++){const w=Math.min(150,cw-14),h=110,x=L.x+a*cw+(cw-w)/2,y=L.y+54;
+        if(fits(x,y,w,h)){put({k:'shop',x,y,w,h,nm:pick(SHOP_NAMES),c1:pick(walls),c2:pick(['#c84a4a','#4a7ac8','#4aa86a','#c8a03a']),by:y+h},{x:x-8,y:y-10,w:w+16,h:h+10});TOWN_OBS.push({x,y,w,h});}}
+      for(let k=0;k<3;k++)tree();for(let k=0;k<2;k++)bench();flowers(6);lamp(L.x+14,L.y+L.h-8);
+    }
+  }
+  TOWN_ITEMS.sort((a,b)=>a.by-b.by);
+  // ---- 주민(NPC): 도로 중심선을 따라 사각형 코스를 도는 결정적 경로. 위치는 시각만의 함수라서 모든 플레이어에게 똑같이 보인다.
+  const skins=['#f6d0aa','#e8b890','#c98a60','#8a5a3a'],hairs=['#2b1d14','#5a3a22','#c9a23a','#8a8a8a','#1a1a1a','#a0422a'],pants=['#2a2f4a','#3a3a3a','#5a4a3a','#2a4a4a'];
+  for(let k=0;k<32;k++){   // 0~27: 주민, 28~31: 경찰
+    const rt=mkRoute(R,30+Math.floor(R()*14),38,60,.4,9),cop=k>=28;
+    TOWN_NPC.push({id:k,segs:rt.segs,T:rt.T,ph:rt.ph,cop,skin:pick(skins),hair:pick(hairs),shirt:cop?'#2a4a8a':'hsl('+Math.floor(R()*360)+',55%,52%)',pants:cop?'#1a2a4a':pick(pants),hat:cop||R()<.3,hc:cop?'#1a2a5a':pick(['#c84a4a','#4a7ac8','#e0c040','#333'])});
+  }
+  // ---- 자동차: 가끔 도로를 달린다 (주기 안에서 잠깐만 나타남). 주민들은 차가 다가오면 길가로 비켜선다.
+  const ccols=['#c83a3a','#3a6ac8','#e0c040','#3aa860','#e8e8ee','#2a2a34','#c86ac8','#e08a2a'];
+  for(let k=0;k<9;k++){
+    const h=R()<.5,speed=rr(200,270),lane=h?Math.floor(R()*TY.length):Math.floor(R()*TX.length),len=h?WW+200:TOWN_H-1245+100;
+    TOWN_CARS.push({id:k,h,lane,s:R()<.5?1:-1,speed,P:rr(70,150),ph:rr(0,150),travel:len/speed,col:ccols[k%ccols.length],big:R()<.25});
+  }
+}
+genTown();
+let TN_NOW=()=>Date.now()/1000;
+function routePos(n,u){   // u: 경로 시작 기준 시간(위상 포함). 경로는 루프라서 T 로 나머지
+  u=((u%n.T)+n.T)%n.T;
+  for(const sg of n.segs){
+    if(u<sg.pause)return {x:sg.a[0],y:sg.a[1],walk:false,f:sg.b[0]>=sg.a[0]};
+    u-=sg.pause;
+    if(u<sg.dur){const k=u/sg.dur;return {x:sg.a[0]+(sg.b[0]-sg.a[0])*k,y:sg.a[1]+(sg.b[1]-sg.a[1])*k,walk:true,f:sg.b[0]>=sg.a[0]};}
+    u-=sg.dur;
+  }
+  const sg=n.segs[0];return {x:sg.a[0],y:sg.a[1],walk:false,f:true};
+}
+function carPos(c,t){
+  const u=(((t+c.ph)%c.P)+c.P)%c.P;if(u>=c.travel)return null;const k=u*c.speed,e=clamp(Math.min(k,c.travel*c.speed-k)/200,0,1);
+  if(c.h)return {h:true,e,x:c.s>0?-100+k:WW+100-k,y:TY[c.lane]+(c.s>0?24:-24),c:TY[c.lane],s:c.s};
+  return {h:false,e,x:TX[c.lane]+(c.s>0?-24:24),y:c.s>0?1245+k:TOWN_H+100-k,c:TX[c.lane],s:c.s};
+}
+function yieldTo(q,t){
+  for(const c of TOWN_CARS){
+    const cp=carPos(c,t);if(!cp)continue;
+    const o=cp.h?q.y-cp.c:q.x-cp.c,d=cp.h?Math.abs(q.x-cp.x):Math.abs(q.y-cp.y);
+    if(d>=420||Math.abs(o)>=72)continue;
+    let k=clamp((420-d)/280,0,1);k=k*k*(3-2*k);k*=clamp((72-Math.abs(o))/22,0,1)*cp.e;
+    const no=o+(clamp(o/26,-1,1)*60-o)*k;
+    if(cp.h)q.y=cp.c+no;else q.x=cp.c+no;
+  }
+  return q;
+}
+function npcPos(n,t){const q=yieldTo(routePos(n,t+n.ph),t);q.x=clamp(q.x,8,WW-8);q.y=Math.max(1250,q.y);return q;}
+// ---- 떠돌이 주민: 20분 구간마다 약 55% 확률로 구간 안의 10분 동안 나타나 기이한 상점 상품 중 1개를 판다 (모든 플레이어에게 같은 시각·장소·상품)
+const WD_SLOT=1200,WD_STAY=600,WD_LINES=['어이, 여행자. 먼 길을 걸어왔더니 짐이 무겁구먼.','이 동네는 조용해서 좋군. 물건 하나 보고 가겠나?','소문 듣고 왔나? 이번엔 이게 좋은 물건이야.','오래 머물진 않을 거야. 사려면 지금 사게.'];
+function wdAt(nowS){
+  const slot=Math.floor(nowS/WD_SLOT),h=h32(slot*31+7);
+  if(h%100>=55)return null;
+  const start=h32(slot*17+3)%500,el=nowS-slot*WD_SLOT;
+  if(el<start||el>=start+WD_STAY)return null;
+  const keys=Object.keys(ODD_ITEMS),id=keys[h32(slot*13+11)%keys.length],hs=h32(slot*29+5);
+  const sx=TX[1+hs%(TX.length-1)],sy=(TY[(hs>>>8)%(TY.length-1)]+TY[(hs>>>8)%(TY.length-1)+1])/2;
+  return {slot,id,x:sx,y:sy,left:start+WD_STAY-el,line:WD_LINES[(hs>>>16)%WD_LINES.length]};
+}
+const wdNow=()=>townOpen()?wdAt(TN_NOW()):null;
+function wdOpen(){
+  const w=wdNow();if(!w)return;NPCM='wd';const bx=$('npcBox'),d=ODD_ITEMS[w.id];
+  const bought=P.wdBuy===w.slot,blk=oddBlock(w.id);
+  const can=!bought&&!blk&&P.coins>=d.price;
+  bx.innerHTML='<h3 style="margin:0 0 8px;color:#ffd75a">🧳 떠돌이 주민</h3><div style="color:#cfd6ff;margin-bottom:10px">“'+w.line+'”</div>'
+    +'<div style="background:#0e1020;border:1px solid #4a4f80;border-radius:8px;padding:10px"><b>'+d.n+'</b> &nbsp; <span style="color:#ffd24a">'+d.price.toLocaleString()+'코인</span><br><span style="color:#9fb4d8;font-size:13px">'+d.d+'</span></div>'
+    +'<div style="margin-top:8px;font-size:13px;color:#ffd0a0">'+(wdMsg||(bought?'이번에 찾아온 동안에는 이미 한 번 사셨어요.':blk?'이미 가지고 있어서 살 수 없어요. ('+blk+')':P.coins<d.price?'코인이 부족합니다.':''))+'</div>'
+    +'<div style="font-size:12px;color:#8a90b0;margin-top:4px">내 코인 '+P.coins.toLocaleString()+' · 약 '+Math.ceil(w.left/60)+'분 뒤 떠납니다 · 한 번 방문당 1개만 살 수 있어요</div>'
+    +'<button id="wdBuy"'+(can?'':' disabled')+'>구매</button><button id="wdClose" style="background:#555">닫기 (E)</button>';
+  $('npcModal').style.display='block';if(g&&g.mode)g.paused=true;
+  $('wdBuy').onclick=()=>{const w2=wdNow();if(!w2||w2.slot!==w.slot)return;wdBuyNow(w2);};
+  $('wdClose').onclick=wdClose;
+}
+let wdMsg='';
+function wdBuyNow(w){
+  const d=ODD_ITEMS[w.id];
+  if(P.wdBuy===w.slot){wdMsg='이미 구매했습니다.';wdOpen();return false;}
+  if(oddBlock(w.id)){wdMsg='이미 가지고 있어요.';wdOpen();return false;}
+  if(P.coins<d.price){wdMsg='코인이 부족합니다.';wdOpen();return false;}
+  P.coins-=d.price;NET.sGot=null;oddGrant(w.id);P.wdBuy=w.slot;
+  wdMsg='✔ '+d.n+' 구매 완료!'+(w.id==='legend'&&NET.sGot?' → '+NET.sGot+' 획득! (인벤토리)':'')+(w.id==='mystery'?' …?':'');
+  try{saveGame();checkTitles();}catch(e){}
+  wdOpen();return true;
+}
+function wdClose(){$('npcModal').style.display='none';wdMsg='';qMsg='';if(g)g.paused=false;}
+// ---- 의뢰인 (가끔 휠체어타운에 나타나 아래 퀘스트 중 무작위 1개를 준다)
+const QUESTS=[
+  {id:'kill100',kind:'kill',need:100,t:'일진 100마리 잡기',say:'요즘 일진들 때문에 골치야… 일진 100마리만 잡아 줄 수 있겠어?',rw:'보상: 1000코인'},
+  {id:'borrow',kind:'give',cost:50,t:'50코인 좀 빌려줘',say:'저기… 50코인만 좀 빌려줘. 꼭 갚을게!',rw:'보상: 「친절한사람」 칭호'},
+  {id:'duel',kind:'duel',t:'나랑 뜨자?',say:'야, 나랑 뜨자? 1대1로 붙자고!',rw:'수락: 「야비한 놈」 칭호 / 거절: 「쫄보」 칭호'},
+  {id:'kill1',kind:'kill',need:1,t:'일진 1마리 처치',say:'일진 한 마리만 혼내 줘. 부탁해!',rw:'보상: 100코인'},
+  {id:'kill5000',kind:'kill',need:5000,t:'일진 5000마리 처치',say:'일진을 5000마리나 처치할 자신 있어? 해내면 진정한 일진 처리자라고 불러 주지.',rw:'보상: 「진정한 일진 처리자」 칭호'},
+  {id:'kill10',kind:'kill',need:10,t:'일진 10마리 처치',say:'일진 열 마리만 혼내 줄래? 사례는 할게!',rw:'보상: 회복포션 1개'},
+  {id:'kill300',kind:'kill',need:300,t:'일진 300마리 처치',say:'일진이 너무 많아… 300마리쯤 정리해 주면 큰 도움이 되겠어.',rw:'보상: 3000코인 + 에메랄드 ×5'},
+  {id:'kill1000',kind:'kill',need:1000,t:'일진 1000마리 처치',say:'1000마리라니, 진짜 대단한 사람이라면 가능하겠지?',rw:'보상: 20000코인'},
+  {id:'lend100',kind:'give',cost:100,t:'100코인 빌려줘',say:'내일 꼭 갚을게! 100코인만 빌려줘!',rw:'보상: 무작위 재료 ×5 (이자 대신!)'},
+  {id:'give10',kind:'give',cost:10,t:'10코인만…',say:'배가 고픈데… 10코인만 줄 수 있어?',rw:'보상: 20코인 (고마워서 이자까지!)'},
+  {id:'bring30',kind:'give',costMat:30,t:'재료 30개 가져다줘',say:'재료가 필요해. 아무 재료나 30개 모아 줄 수 있어?',rw:'보상: 2000코인 (재료 30개를 건넵니다)'},
+  {id:'clear3',kind:'clear',need:3,t:'스테이지 3번 클리어',say:'스테이지를 3번 클리어해 보여줘. 네 실력을 보고 싶거든.',rw:'보상: 행운포션 1개 + 500코인'}
+];
+const QBY={};QUESTS.forEach(q=>QBY[q.id]=q);
+const QG_SLOT=900,QG_STAY=480;
+function qgAt(nowS){
+  const slot=Math.floor(nowS/QG_SLOT),h=h32(slot*37+19);
+  if(h%100>=50)return null;
+  const start=h32(slot*23+1)%400,el=nowS-slot*QG_SLOT;
+  if(el<start||el>=start+QG_STAY)return null;
+  const q=QUESTS[h32(slot*41+9)%QUESTS.length],hs=h32(slot*43+17);
+  const sx=TX[1+hs%(TX.length-1)],j=(hs>>>8)%(TY.length-1),sy=(TY[j]+TY[j+1])/2+60;
+  return {slot,qid:q.id,x:sx,y:sy,left:start+QG_STAY-el};
+}
+const qgNow=()=>townOpen()?qgAt(TN_NOW()):null;
+const qCur=()=>P.quest&&QBY[P.quest.id]?P.quest:null;
+const matTotal=()=>Object.keys(P.mats).reduce((a,k)=>a+(P.mats[k]>0?P.mats[k]:0),0);
+const qCanGive=q=>q.costMat?matTotal()>=q.costMat:P.coins>=q.cost;
+function qGrant(q){
+  P.cf=P.cf||{};let m='';
+  if(q.id==='kill100'){P.coins+=1000;m='1000코인';}
+  else if(q.id==='kill1'){P.coins+=100;m='100코인';}
+  else if(q.id==='kill10'){if(addPotion(0,1))m='회복포션 ×1';else{P.coins+=300;m='회복포션이 가득 차서 300코인';}}
+  else if(q.id==='kill300'){P.coins+=3000;addMat('에메랄드',5);m='3000코인 + 에메랄드 ×5';}
+  else if(q.id==='kill1000'){P.coins+=20000;m='20000코인';}
+  else if(q.id==='clear3'){P.coins+=500;addPotion(1,1);m='500코인 + 행운포션 ×1';}
+  else if(q.id==='kill5000'){P.cf.truekiller=1;checkTitles();banner('📜 퀘스트 완료! 칭호 「진정한 일진 처리자」 획득!','#ffd75a');return;}
+  banner('📜 퀘스트 완료! '+m+'을(를) 받았다!','#ffd75a');
+}
+function qClear(){const c=qCur();if(!c)return;const q=QBY[c.id];if(q.kind!=='clear')return;c.n=(c.n|0)+1;if(c.n>=q.need){P.quest=null;qGrant(q);try{saveGame();}catch(e){}}}
+function qKill(e){   // 일진(보스가 아닌 적) 1마리 처치 → 진행 중인 처치 퀘스트에 반영
+  const c=qCur();if(!c||e.boss||e.dummy||e.pvp||e.ally)return;
+  const q=QBY[c.id];if(q.kind!=='kill')return;
+  c.n=(c.n|0)+1;
+  if(c.n>=q.need){P.quest=null;qGrant(q);try{saveGame();}catch(e2){}}
+}
+let qMsg='';
+function npcModalKeys(e){   // 모달이 열려 있을 때 키 처리 (true 면 처리함)
+  if($('npcModal').style.display!=='block')return false;
+  if(NPCM==='q'){if(e.code==='KeyE')qgAccept();else if(e.code==='KeyQ')qgDecline();else if(e.code==='Escape')wdClose();}
+  else if(e.code==='Escape'||e.code==='KeyE')wdClose();
+  return true;
+}
+let NPCM='wd';
+function qgOpen(){
+  const w=qgNow();if(!w)return;NPCM='q';
+  const q=QBY[w.qid],c=qCur(),bx=$('npcBox'),done=P.qgDone===w.slot;
+  let title=false;P.cf=P.cf||{};
+  if((q.id==='borrow'&&P.cf.kindman)||(q.id==='kill5000'&&P.cf.truekiller))title=true;
+  let body,btns='';
+  if(done)body='<div style="color:#cfd6ff">“아까 이야기했잖아요. 다음에 또 봐요!”</div>';
+  else if(title)body='<div style="color:#cfd6ff">“이미 도와주셨죠? 정말 고마워요!”</div>';
+  else if(c&&(q.kind==='kill'||q.kind==='clear'))body='<div style="color:#cfd6ff">“이미 다른 의뢰를 하는 중이네요. 먼저 끝내고 다시 와 주세요.”</div><div style="margin-top:6px;color:#ffd0a0">진행 중: '+QBY[c.id].t+' ('+(c.n|0)+'/'+QBY[c.id].need+')</div>';
+  else{
+    body='<div style="color:#cfd6ff;margin-bottom:10px">“'+q.say+'”</div><div style="background:#0e1020;border:1px solid #4a4f80;border-radius:8px;padding:10px"><b>'+q.t+'</b><br><span style="color:#9fb4d8;font-size:13px">'+q.rw+'</span></div>';
+    const can=q.kind==='give'?qCanGive(q):true;
+    btns='<button id="qgYes"'+(can?'':' disabled')+'>수락 (E)</button><button id="qgNo" style="background:#a04a4a">거절 (Q)</button>';
+  }
+  bx.innerHTML='<h3 style="margin:0 0 8px;color:#7ac8ff">📜 의뢰인</h3>'+body+(qMsg?'<div style="margin-top:8px;font-size:13px;color:#ffd0a0">'+qMsg+'</div>':'')
+    +'<div style="font-size:12px;color:#8a90b0;margin-top:6px">약 '+Math.ceil(w.left/60)+'분 뒤 떠납니다'+(c?' · 진행 중: '+QBY[c.id].t+' ('+(c.n|0)+'/'+QBY[c.id].need+')':'')+'</div>'
+    +btns+(c&&!done?'<button id="qgDrop" style="background:#6a4a4a">진행 중 퀘스트 포기</button>':'')+'<button id="qgClose" style="background:#555">닫기</button>';
+  $('npcModal').style.display='block';if(g&&g.mode)g.paused=true;
+  const y=$('qgYes'),n=$('qgNo'),d=$('qgDrop');
+  if(y)y.onclick=qgAccept;if(n)n.onclick=qgDecline;if(d)d.onclick=()=>{P.quest=null;qMsg='퀘스트를 포기했습니다.';try{saveGame();}catch(e){}qgOpen();};
+  $('qgClose').onclick=wdClose;
+}
+function qgAccept(){
+  const w=qgNow();if(!w||P.qgDone===w.slot||$('npcModal').style.display!=='block'||NPCM!=='q')return false;
+  const q=QBY[w.qid];P.cf=P.cf||{};
+  if((q.id==='borrow'&&P.cf.kindman)||(q.id==='kill5000'&&P.cf.truekiller))return false;
+  if(q.kind==='give'){
+    if(!qCanGive(q)){qMsg=q.costMat?'재료가 부족합니다.':'코인이 부족합니다.';qgOpen();return false;}
+    if(q.costMat){let left=q.costMat;for(const k of Object.keys(P.mats)){const t=Math.min(left,Math.max(0,P.mats[k]|0));P.mats[k]-=t;left-=t;if(left<=0)break;}P.coins+=2000;banner('📦 재료 '+q.costMat+'개를 건넸다! 2000코인을 받았다!','#ffd75a');qMsg='고마워요! 2000코인을 드렸어요.';}
+    else if(q.id==='borrow'){P.coins-=q.cost;P.cf.kindman=1;checkTitles();banner('🤝 코인 50개를 빌려줬다! 칭호 「친절한사람」 획득!','#9affc8');qMsg='고마워요! 칭호 「친절한사람」을 받았어요.';}
+    else if(q.id==='lend100'){P.coins-=q.cost;const gr=rollGrade(clamp(stage,1,60)+1,false),nm=MATS[gr][rnd(MATS[gr].length)];addMat(nm,5);banner('🤝 100코인을 빌려줬다! ['+GR[gr].label+'] '+nm+' ×5를 받았다!',GR[gr].color);qMsg='고마워요! 이자 대신 '+nm+' ×5를 드릴게요.';}
+    else if(q.id==='give10'){P.coins+=10;banner('🍞 10코인을 건넸다! 20코인을 돌려받았다!','#ffd75a');qMsg='고마워요! 이자까지 20코인 드릴게요.';}
+    P.qgDone=w.slot;
+  }else if(q.kind==='duel'){
+    P.cf.meanguy=1;P.qgDone=w.slot;checkTitles();wdClose();banner('⚔ 결투 수락! 칭호 「야비한 놈」 획득 — 의뢰인이 덤벼든다!','#ff9a6a');
+    spawnChallenger(w.x,w.y);try{saveGame();}catch(e){}return true;
+  }else{
+    if(qCur())return false;
+    P.quest={id:q.id,n:0};P.qgDone=w.slot;banner('📜 퀘스트 수락: '+q.t,'#7ac8ff');qMsg='퀘스트를 수락했습니다! ('+q.t+')';
+  }
+  try{saveGame();}catch(e){}
+  qgOpen();return true;
+}
+function qgDecline(){
+  const w=qgNow();if(!w||P.qgDone===w.slot||$('npcModal').style.display!=='block'||NPCM!=='q')return false;
+  const q=QBY[w.qid];P.cf=P.cf||{};
+  if(q.kind==='duel'){P.cf.coward=1;P.qgDone=w.slot;checkTitles();banner('🐔 결투를 거절했다… 칭호 「쫄보」 획득','#c8d8ff');qMsg='흥, 쫄보 같으니.';try{saveGame();}catch(e){}qgOpen();return true;}
+  qMsg='“그래요… 다음에 또 부탁할게요.”';P.qgDone=w.slot;qgOpen();return true;
+}
+function spawnChallenger(x,y){
+  const e=makeEnemy(clamp(stage,5,60),false);e.name='NPC 도전자';e.challenger=true;e.shirt='#3a8a6a';
+  e.x=clamp(x,40,WW-40);e.y=clamp(y,1260,WH-40);g.enemies.push(e);V.chal=true;
+}
+// ---- 주민들끼리 마주치면 가끔 짧게 대화한다 (두 NPC 위치와 대사 모두 시각만의 함수 → 모든 플레이어에게 같은 장면)
+const NPC_CHATS=[['안녕하세요!','어, 안녕하세요~'],['오늘 날씨 좋네요.','그러게요, 산책하기 딱이에요.'],['혹시 그 소문 들으셨어요?','무슨 소문이요?'],['요즘 일진들이 많아졌대요.','무서워요… 조심하세요.'],['저기 빵집 새로 생겼던데.','정말요? 같이 가볼까요?'],['분수 앞 벤치가 제일 좋아요.','맞아요, 거기서 쉬면 최고죠.'],['어제 휠체어맨을 봤어요!','와, 진짜요? 멋있었겠다.'],['점심 뭐 드셨어요?','분식집에서 떡볶이 먹었어요.'],['이 동네 참 조용하죠?','네, 그래서 이사 왔어요.'],['오랜만이에요!','잘 지냈어요? 보고 싶었어요.'],['떠돌이 상인 보셨어요?','네, 신기한 물건을 팔더라고요.'],['안녕! 어디 가세요?','그냥 산책 중이에요~']];
+function npcSay(i,all,tn){   // i번 NPC 가 지금 말하는 대사(없으면 null). all: 모든 NPC 현재 위치
+  const me=all[i];
+  for(let j=0;j<all.length;j++){
+    if(j===i)continue;const o=all[j];
+    if(Math.abs(o.x-me.x)>70||Math.abs(o.y-me.y)>70||Math.hypot(o.x-me.x,o.y-me.y)>70)continue;
+    const a=Math.min(i,j),b=Math.max(i,j),bucket=Math.floor(tn/10),h=h32((a*97+b)*7919+bucket*13+5);
+    if(h%100>=50)continue;
+    const cop=TOWN_NPC[a].cop||TOWN_NPC[b].cop,first=cop?(TOWN_NPC[a].cop?a:b):a,second=first===a?b:a;
+    const line=cop?POLICE_CHATS[(h>>>8)%POLICE_CHATS.length]:NPC_CHATS[(h>>>8)%NPC_CHATS.length],ph=tn-bucket*10;
+    if(i===first&&ph<5)return line[0];
+    if(i===second&&ph>=5)return line[1];
+  }
+  return null;
+}
+
+function rebuildVillageObs(){B.village=[].concat(BUILDINGS,BLOCKS,[FOUNTAIN],townOpen()?TOWN_WALL.concat(TOWN_OBS):[]);}
+function updateWorldSize(){WH=townOpen()?TOWN_H:WH0;rebuildVillageObs();}
+function drawTownGround(){
+  const x0=cam.x,y0=cam.y,x1=cam.x+W,y1=cam.y+H;
+  ctx.fillStyle='#2b2e3b';ctx.fillRect(0,1200,WW,WH-1200);
+  ctx.fillStyle='rgba(235,210,100,.3)';
+  for(const y of TY){if(y<y0-10||y>y1+10)continue;for(let x=Math.max(0,Math.floor(x0/110)*110);x<x1;x+=110)ctx.fillRect(x+20,y-3,60,6);}
+  for(const x of TX){if(x<x0-10||x>x1+10)continue;for(let y=Math.max(1240,Math.floor(y0/110)*110);y<y1;y+=110)ctx.fillRect(x-3,y+20,6,60);}
+  for(const L of TOWN_LOTS){
+    if(L.x-14>x1||L.x+L.w+14<x0||L.y-14>y1||L.y+L.h+14<y0)continue;
+    ctx.fillStyle='#4b4f62';ctx.fillRect(L.x-10,L.y-10,L.w+20,L.h+20);ctx.fillStyle=L.ground;ctx.fillRect(L.x,L.y,L.w,L.h);
+    if(L.type==='plaza'){ctx.fillStyle='#3c4358';ctx.fillRect(L.x+14,L.y+14,L.w-28,L.h-28);}
+  }
+  for(const w of TOWN_WALL){ctx.fillStyle='#3a3d4e';ctx.fillRect(w.x,w.y,w.w,w.h);ctx.fillStyle='#4b4f62';ctx.fillRect(w.x,w.y,w.w,8);bricks(w.x,w.y+8,w.w,w.h-8,'rgba(255,255,255,.07)',34,16);}
+  for(const cx of [990,1330]){rrect(cx-75,1262,150,30,6,'#1c2a3a','#7ac8ff');txt('🏘 휠체어타운',cx,1283,16,'#bfe8ff',true,'center');}
+}
+function drawTownObj(o){
+  const T=g.clock;
+  if(o.k==='tree'){drawTree(o.x,o.y,o.s);}
+  else if(o.k==='bench'){ctx.fillStyle='rgba(0,0,0,.22)';ctx.fillRect(o.x+2,o.y+o.h-2,o.w,5);rrect(o.x,o.y+6,o.w,10,2,'#7a5a3a');rrect(o.x,o.y,o.w,5,2,'#8a6a46');rrect(o.x+4,o.y+14,5,6,1,'#3a2a1c');rrect(o.x+o.w-9,o.y+14,5,6,1,'#3a2a1c');}
+  else if(o.k==='lamp'){drawLamp(o.x,o.y);}
+  else if(o.k==='flower'){circ(o.x,o.y,2.5,o.c);circ(o.x+5,o.y+3,2,'#ffd75a');}
+  else if(o.k==='fountain'){drawFountain(o);}
+  else if(o.k==='house'){
+    const {x,y,w,h}=o;ctx.fillStyle='rgba(0,0,0,.25)';ctx.fillRect(x+4,y+h-2,w,8);
+    rrect(x,y,w,h,3,o.c1);ctx.fillStyle=o.c2;ctx.beginPath();ctx.moveTo(x-10,y+4);ctx.lineTo(x+w/2,y-44);ctx.lineTo(x+w+10,y+4);ctx.closePath();ctx.fill();
+    rrect(x+w/2-10,y+h-34,20,34,2,'#3a2a1c');rrect(x+12,y+20,22,22,2,'#cfe8ff');rrect(x+w-34,y+20,22,22,2,'#cfe8ff');
+  }else if(o.k==='shop'){
+    const {x,y,w,h}=o;ctx.fillStyle='rgba(0,0,0,.25)';ctx.fillRect(x+4,y+h-2,w,8);
+    rrect(x,y,w,h,3,o.c1);rrect(x-4,y+22,w+8,20,2,o.c2);ctx.fillStyle='rgba(255,255,255,.35)';for(let k=0;k<w+8;k+=16)ctx.fillRect(x-4+k,y+22,8,20);
+    rrect(x+10,y+48,w-20,40,3,'#cfe8ff');rrect(x+w/2-10,y+h-36,20,36,2,'#3a2a1c');rrect(x+w/2-34,y-2,68,22,4,'#2a1c28','#e0b868');txt(o.nm,x+w/2,y+14,13,'#ffe9b0',true,'center');
+  }else if(o.k==='apt'){
+    const {x,y,w,h}=o;ctx.fillStyle='rgba(0,0,0,.25)';ctx.fillRect(x+4,y+h-2,w,8);
+    rrect(x,y-20,w,h+20,3,o.c1);ctx.fillStyle='rgba(255,255,255,.05)';ctx.fillRect(x,y-20,w,12);
+    for(let a=0;a<Math.floor((w-20)/46);a++)for(let b=0;b<3;b++){const lit=((a*7+b*13+Math.floor(x))%5)<2;rrect(x+14+a*46,y+b*38,24,26,3,lit?'#e8c870':'#12141c');}
+    rrect(x+w/2-14,y+h-34,28,34,2,'#2a1c28');
+  }
+}
+function drawNpcFigure(x,y,n,walk,f,wander){
+  const T=g.clock,sw=walk?Math.sin(T*8+n.id)*7:0,bob=walk?Math.abs(Math.sin(T*8+n.id))*2:0;
+  ctx.save();ctx.translate(x,y);ctx.scale(f?1:-1,1);
+  ctx.fillStyle='rgba(0,0,0,.25)';ctx.beginPath();ctx.ellipse(0,2,13,4,0,0,Math.PI*2);ctx.fill();
+  ln(-3,-20-bob,-3+sw,0,5,n.pants);ln(3,-20-bob,3-sw,0,5,n.pants);
+  if(wander){ctx.fillStyle='#6a4a2a';ctx.beginPath();ctx.moveTo(-11,-18);ctx.lineTo(11,-18);ctx.lineTo(14,-2);ctx.lineTo(-14,-2);ctx.closePath();ctx.fill();rrect(-16,-46,10,22,3,'#8a5a2a');}
+  rrect(-8,-44-bob,16,26,5,wander?'#7a5a3a':n.shirt);
+  ln(-8,-40-bob,-10-sw*.5,-24,4,n.skin);ln(8,-40-bob,10+sw*.5,-24,4,n.skin);
+  circ(0,-52-bob,9,n.skin);ctx.fillStyle=n.hair;ctx.beginPath();ctx.arc(0,-53-bob,9.5,Math.PI,Math.PI*2);ctx.fill();
+  circ(3,-52-bob,1.3,'#111');
+  if(n.cop){ctx.fillStyle='#16224a';ctx.fillRect(-11,-61-bob,24,4);ctx.fillRect(-8,-68-bob,16,8);circ(0,-65-bob,2,'#ffd75a');circ(-3,-34-bob,2.5,'#ffd75a');ln(-8,-26-bob,8,-26-bob,3,'#111');}
+  else if(n.hat||wander){ctx.fillStyle=wander?'#5a3a1a':n.hc;ctx.fillRect(-11,-61-bob,22,4);ctx.fillRect(-7,-68-bob,14,8);}
+  ctx.restore();
+}
+function drawQuestGiver(w){
+  const T=g.clock;drawNpcFigure(w.x,w.y,{id:98,pants:'#2a3a4a',shirt:'#3a8a6a',skin:'#f6d0aa',hair:'#2b1d14',hat:false},false,true,false);
+  txt('의뢰인',w.x,w.y-82,13,'#7ac8ff',true,'center');const p=.5+.5*Math.sin(T*5);txt('!',w.x,w.y-96,22,'rgba(122,200,255,'+(.6+p*.4)+')',true,'center');
+}
+
+// ---- 마을에 나타나는 일진들 (가끔 주민을 습격). 위치·시각은 모두에게 같고, 가까이 가면 실제 전투 상대가 되며 잡으면 무작위 재료를 준다.
+const TJ_SLOT=600,TJ_STAY=240,TJ_N=3,TJ_CACHE=new Map();
+function tjAt(nowS){
+  const slot=Math.floor(nowS/TJ_SLOT),h=h32(slot*53+29);
+  if(h%100>=40)return null;
+  const start=h32(slot*59+2)%300,el=nowS-slot*TJ_SLOT;
+  if(el<start||el>=start+TJ_STAY)return null;
+  return {slot,u:el-start,left:start+TJ_STAY-el};
+}
+function tjRoute(slot,idx){
+  const key=slot*4+idx;let rt=TJ_CACHE.get(key);
+  if(!rt){rt=mkRoute(tRng(h32(slot*977+idx*131+7)),36,70,92,.1,3);rt.ph=0;TJ_CACHE.set(key,rt);if(TJ_CACHE.size>60)TJ_CACHE.delete(TJ_CACHE.keys().next().value);}
+  return rt;
+}
+function tjList(ev){   // 이번에 살아 있는 일진들(내 화면 기준: 내가 잡은 일진은 제외)
+  const out=[];if(!ev)return out;
+  for(let idx=0;idx<TJ_N;idx++){const key=ev.slot*4+idx;if(V.tjDead&&V.tjDead.has(key))continue;const q=routePos(tjRoute(ev.slot,idx),ev.u);q.key=key;q.idx=idx;out.push(q);}
+  return out;
+}
+function tjKill(e){
+  if(e.tjk==null)return;
+  if(!V.tjDead)V.tjDead=new Set();V.tjDead.add(e.tjk);
+  const gr=rollGrade(clamp(stage,1,60)+1,false),nm=MATS[gr][rnd(MATS[gr].length)],q=1+rnd(3);addMat(nm,q);
+  banner('💢 습격하던 일진을 쓰러뜨렸다! 획득: ['+GR[gr].label+'] '+nm+' ×'+q,GR[gr].color);ftext(g.px,g.py-90,nm+' ×'+q,GR[gr].color,20);
+}
+function updateTj(){
+  if(WH<=WH0)return;
+  const ev=tjAt(TN_NOW());
+  if(!ev){for(let i=g.enemies.length-1;i>=0;i--)if(g.enemies[i].tjk!=null)g.enemies.splice(i,1);return;}
+  if(V.tjSeen!==ev.slot){V.tjSeen=ev.slot;banner('💢 일진들이 휠체어타운 주민들을 습격하고 있어요! 쓰러뜨려 주세요!','#ff9090');}
+  for(const q of tjList(ev)){
+    const real=g.enemies.find(e=>e.tjk===q.key),d=Math.hypot(g.px-q.x,g.py-q.y);
+    if(!real&&d<320){const e=makeEnemy(clamp(stage,1,60),false);e.name='습격 일진';e.shirt='#c43c3c';e.tjk=q.key;e.x=q.x;e.y=q.y;g.enemies.push(e);}
+    else if(real&&d>1000)g.enemies.splice(g.enemies.indexOf(real),1);
+  }
+}
+const TJ_SCREAMS=['꺄악!','살려주세요!','도와주세요!','으악, 일진이다!'],COP_SHOUTS=['거기 서!','일진이다! 잡아라!','멈춰!'];
+const POLICE_CHATS=[['순찰 중입니다. 별일 없으시죠?','네, 경찰관님. 오늘은 조용해요.'],['요즘 일진들 조심하세요.','네, 감사합니다. 수고하세요!'],['길 잃으신 건 아니죠?','아니에요, 산책 중이에요~'],['불편한 점 있으면 말씀하세요.','순찰 고생이 많으시네요.'],['오늘도 이상 없음!','수고하십니다~']];
+function drawCar(c,cp){
+  const T=g.clock;ctx.save();ctx.translate(cp.x,cp.y);
+  ctx.fillStyle='rgba(0,0,0,.28)';ctx.beginPath();ctx.ellipse(0,6,cp.h?(c.big?58:46):24,cp.h?9:(c.big?40:30),0,0,Math.PI*2);ctx.fill();
+  if(cp.h){
+    const L=c.big?112:90,f=cp.s>0?1:-1;ctx.scale(f,1);
+    rrect(-L/2,-26,L,28,6,c.col);rrect(-L/2+16,-44,L-38,22,7,c.col);ctx.fillStyle='#bfe4ff';ctx.fillRect(-L/2+22,-40,L/2-26,14);ctx.fillRect(2,-40,L/2-30,14);
+    circ(-L/2+18,2,9,'#1a1a1a');circ(L/2-18,2,9,'#1a1a1a');circ(-L/2+18,2,4,'#8a8a96');circ(L/2-18,2,4,'#8a8a96');
+    rrect(L/2-6,-22,6,8,2,'#fff6c0');rrect(-L/2,-22,5,8,2,'#d83030');
+  }else{
+    const L=c.big?100:78;
+    rrect(-20,-L/2-4,40,L,8,c.col);rrect(-15,-L/2+12,30,20,5,'#bfe4ff');ctx.fillStyle='rgba(0,0,0,.18)';ctx.fillRect(-15,-L/2+34,30,L/2-30);
+    circ(-18,-L/2+6,6,'#1a1a1a');circ(18,-L/2+6,6,'#1a1a1a');circ(-18,L/2-12,6,'#1a1a1a');circ(18,L/2-12,6,'#1a1a1a');
+    const front=cp.s>0?L/2-8:-L/2+2;rrect(-16,front,8,6,2,'#fff6c0');rrect(8,front,8,6,2,'#fff6c0');
+  }
+  ctx.restore();
+}
+function drawWanderer(w){
+  const T=g.clock;drawNpcFigure(w.x,w.y,{id:99,pants:'#3a2a1a',shirt:'#7a5a3a',skin:'#e8b890',hair:'#8a8a8a',hat:true,hc:'#5a3a1a'},false,true,true);
+  const bob=Math.sin(T*3)*3;rrect(w.x+14,w.y-30+bob,6,10,2,'#ffd75a');ctx.fillStyle='rgba(255,230,150,.25)';ctx.beginPath();ctx.arc(w.x+17,w.y-25+bob,16,0,Math.PI*2);ctx.fill();
+  txt('떠돌이 주민',w.x,w.y-82,13,'#ffd75a',true,'center');
+  const p=.5+.5*Math.sin(T*5);txt('!',w.x,w.y-96,22,'rgba(255,215,90,'+(.6+p*.4)+')',true,'center');
+}
+rebuildVillageObs();
 const VSPAWN={x:960,y:690};
 const bById=id=>BUILDINGS.find(b=>b.id===id);
 const isLocked=b=>b.id==='world2'?!world2Open:b.id==='world3'?!world3Open:b.id==='world4'?!world4Open:(!!b.lock&&maxCleared<b.lock);
 const lockReq=b=>b.id==='world2'?'스테이지 30에서 ???를 만나세요':b.id==='world3'?'2세계 30스테이지의 흑화 종현이를 쓰러뜨리세요':b.id==='world4'?'3세계 30스테이지의 강태를 쓰러뜨리세요':'스테이지 '+b.lock+'를 클리어하세요';
 
 function setArena(){B.x0=AX;B.y0=AY;B.x1=AX+AW;B.y1=AY+AH;B.obs=null;cam.x=0;cam.y=0;}
-function setVillageBounds(){B.x0=0;B.y0=0;B.x1=WW;B.y1=WH;B.obs=B.village;}
+function setVillageBounds(){updateWorldSize();B.x0=0;B.y0=0;B.x1=WW;B.y1=WH;B.obs=B.village;}
 // 원(중심 o.x, o.y+cy / 반지름 r)이 사각형 장애물과 겹치면 밀어낸다
 function pushOut(o,cy,r){
   if(!B.obs)return;
@@ -2364,7 +2783,8 @@ function goVillage(msg,doorId){
   else{g.px=VSPAWN.x;g.py=VSPAWN.y;}
   g.mx=g.px;g.my=g.py;V.near=null;V.ilActive=false;
   cam.x=clamp(g.px-W/2,0,WW-W);cam.y=clamp(g.py-H/2,0,WH-H);
-  if(msg)banner(msg);
+  if(townOpen()&&!P.townSeen){P.townSeen=1;banner((msg?msg+'  ':'')+'🏘 휠체어타운이 열렸어요! 골목길을 따라 아래로 내려가 보세요.','#9fe8ff');}
+  else if(msg)banner(msg);
   checkTitles();saveGame();
 }
 function ilReward(){
@@ -2382,15 +2802,19 @@ function spawnIlJin(){
   const s=clamp(stage,1,60);
   for(let i=0;i<3;i++){
     const e=makeEnemy(s,false);e.name=e.bat?'방망이 일진':'일진';e.ilJin=true;e.shirt='#c43c3c';
-    const a=ALLEYS[i===2?rnd(2):i];e.x=a.x+a.w/2+(rnd(40)-20);e.y=WH-50-i*40;
+    const a=ALLEYS[i===2?rnd(2):i];e.x=a.x+a.w/2+(rnd(40)-20);e.y=WH0-50-i*40;
     g.enemies.push(e);
   }
   banner('일진 3명이 골목길에서 나타났다!! 쓰러뜨리면 아이템을 떨어뜨려요!','#ff9090');
 }
 function updateVillage(dt){
   if(V.banner){V.banner.t-=dt;if(V.banner.t<=0)V.banner=null;}
-  V.near=null;const cx=g.px,cy=g.py+16;
+  V.near=null;V.nearW=null;V.nearQ=null;const cx=g.px,cy=g.py+16;
   for(const b of BUILDINGS)if(inRect(b.door,cx,cy)){V.near=b;break;}
+  {const w=wdNow();if(w){if(V.wdSeen!==w.slot){V.wdSeen=w.slot;banner('🧳 떠돌이 주민이 휠체어타운에 나타났어요! (약 '+Math.ceil(w.left/60)+'분)','#ffd75a');}if(Math.hypot(g.px-w.x,g.py+16-w.y)<90)V.nearW=w;}}
+  {const q=qgNow();if(q){if(V.qgSeen!==q.slot){V.qgSeen=q.slot;banner('📜 의뢰인이 휠체어타운에 나타났어요! (약 '+Math.ceil(q.left/60)+'분)','#7ac8ff');}if(Math.hypot(g.px-q.x,g.py+16-q.y)<90)V.nearQ=q;}}
+  updateTj();
+  if(V.chal&&!g.enemies.some(e=>e.challenger)){V.chal=false;if(g.hp===undefined||P.hp>0)banner('⚔ 도전자를 쓰러뜨렸다!','#ffd75a');}
   if(!V.ilActive){V.ilT-=dt;if(V.ilT<=0)spawnIlJin();}
   else{
     V.ilLife-=dt;
@@ -2443,24 +2867,29 @@ function drawGround(){
   for(let x=800;x<=1160;x+=30){ctx.moveTo(x,500);ctx.lineTo(x,750);}
   for(let y=500;y<=750;y+=30){ctx.moveTo(800,y);ctx.lineTo(1160,y);}
   ctx.stroke();
-  ctx.fillStyle='#262c3a';ctx.fillRect(0,764,WW,WH-764);
+  ctx.fillStyle='#262c3a';ctx.fillRect(0,764,WW,WH0-764);
   for(const a of ALLEYS){
-    const gr=ctx.createLinearGradient(0,764,0,WH);gr.addColorStop(0,'#1c1d27');gr.addColorStop(1,'#101118');ctx.fillStyle=gr;ctx.fillRect(a.x,764,a.w,WH-764);
+    const gr=ctx.createLinearGradient(0,764,0,WH0);gr.addColorStop(0,'#1c1d27');gr.addColorStop(1,'#101118');ctx.fillStyle=gr;ctx.fillRect(a.x,764,a.w,WH0-764);
     // 쓰레기통 / 낙서
     rrect(a.x+12,1090,28,36,4,'#3d5a46');rrect(a.x+a.w-44,1010,28,36,4,'#4a4a58');
     ctx.strokeStyle='rgba(220,80,120,.5)';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(a.x+30,900);ctx.lineTo(a.x+50,880);ctx.lineTo(a.x+70,905);ctx.lineTo(a.x+90,878);ctx.stroke();
     const cx=a.x+a.w/2;
     rrect(cx-46,772,92,26,6,'#2a1c28','#c84a6a');txt('골목길',cx,791,15,'#ffb0c4',true,'center');
     if(V.ilActive){const p=.5+.5*Math.sin(g.clock*8);txt('!',cx,840,44,'rgba(255,70,70,'+(.5+p*.5)+')',true,'center');}
+    if(!townOpen()){
+      ctx.save();ctx.beginPath();ctx.rect(a.x,1160,a.w,40);ctx.clip();ctx.fillStyle='#e8b020';ctx.fillRect(a.x,1160,a.w,40);ctx.fillStyle='#1a1a1a';for(let k=-40;k<a.w+40;k+=30){ctx.beginPath();ctx.moveTo(a.x+k,1200);ctx.lineTo(a.x+k+15,1200);ctx.lineTo(a.x+k+35,1160);ctx.lineTo(a.x+k+20,1160);ctx.closePath();ctx.fill();}ctx.restore();
+      txt('🚧 공사중',cx,1148,14,'#ffd75a',true,'center');
+    }else{const p=.5+.5*Math.sin(g.clock*4);txt('▼ 휠체어타운',cx,1120,15,'rgba(159,232,255,'+(.6+p*.4)+')',true,'center');}
   }
   BLOCKS.forEach(drawBlock);
   for(let i=0;i<10;i++)drawTree(60+i*200+(i%2)*40,84,1);
   drawTree(40,1120,1.3);drawTree(560,1130,1.1);drawTree(1520,1150,1.1);drawTree(1860,1100,1.3);drawTree(570,740,.9);drawTree(1470,540,.9);
   drawLamp(520,500);drawLamp(780,500);drawLamp(1180,500);drawLamp(1450,500);drawLamp(560,764);drawLamp(1480,764);
+  if(WH>WH0)drawTownGround();
   ctx.strokeStyle='rgba(255,255,255,.1)';ctx.lineWidth=4;ctx.strokeRect(2,2,WW-4,WH-4);
 }
-function drawFountain(){
-  const f=FOUNTAIN;
+function drawFountain(f){
+  f=f||FOUNTAIN;
   ctx.fillStyle='rgba(0,0,0,.25)';ctx.beginPath();ctx.ellipse(f.x+60,f.y+86,64,12,0,0,Math.PI*2);ctx.fill();
   rrect(f.x,f.y+30,f.w,60,16,'#6c7288');rrect(f.x+8,f.y+36,f.w-16,40,12,'#3a78b4');
   rrect(f.x+50,f.y,20,60,6,'#8a90a6');
@@ -2592,18 +3021,29 @@ function drawTower(b){
 }
 function drawBuilding(b){
   if(b.id==='forge')drawForge(b);else if(b.id==='casino')drawCasino(b);else if(b.id==='shop')drawShop(b);
-  else if(b.id==='dungeon')drawDungeon(b);else if(b.id==='mine')drawMine(b);else if(b.id==='raid')drawRaid(b);else if(b.id==='tower')drawTower(b);else if(b.id==='world2')drawWorld2(b);else if(b.id==='world3')drawWorld3(b);else if(b.id==='world4')drawWorld4(b);else if(b.id==='rdhall')drawRdHall(b);else if(b.id==='odd')drawOddShop(b);else if(b.id==='pvp')drawPvpHall(b);else drawTrain(b);
+  else if(b.id==='dungeon')drawDungeon(b);else if(b.id==='mine')drawMine(b);else if(b.id==='raid')drawRaid(b);else if(b.id==='tower')drawTower(b);else if(b.id==='world2')drawWorld2(b);else if(b.id==='world3')drawWorld3(b);else if(b.id==='world4')drawWorld4(b);else if(b.id==='rdhall')drawRdHall(b);else if(b.id==='odd')drawOddShop(b);else if(b.id==='pvp')drawPvpHall(b);else if(b.id==='chair')drawChairShop(b);else drawTrain(b);
 }
 function drawVillageWorld(){
   const items=[];
   for(const b of BUILDINGS)items.push({y:b.y+b.h,f:()=>drawBuilding(b)});
   items.push({y:FOUNTAIN.y+FOUNTAIN.h,f:drawFountain});
+  if(WH>WH0){
+    for(const o of TOWN_ITEMS){if(o.by<cam.y-40||o.by-190>cam.y+H||o.x+(o.w||60)<cam.x-60||o.x>cam.x+W+60)continue;items.push({y:o.by,f:()=>drawTownObj(o)});}
+    const tn=TN_NOW(),allp=TOWN_NPC.map(n=>npcPos(n,tn)),tjs=tjList(tjAt(tn));
+    TOWN_NPC.forEach((n,ni)=>{const q=allp[ni];if(q.x<cam.x-60||q.x>cam.x+W+60||q.y<cam.y-40||q.y-90>cam.y+H)return;items.push({y:q.y,f:()=>{drawNpcFigure(q.x,q.y,n,q.walk,q.f,false);if(n.cop)txt('경찰',q.x,q.y-80,12,'#8ab4ff',true,'center');let sy=null;for(const j of tjs){const d=Math.hypot(j.x-q.x,j.y-q.y);if(n.cop&&d<160){sy=COP_SHOUTS[h32(ni*7+Math.floor(tn/3))%COP_SHOUTS.length];break;}if(!n.cop&&d<70){sy=TJ_SCREAMS[h32(ni*7+Math.floor(tn/3))%TJ_SCREAMS.length];break;}}if(!sy)sy=npcSay(ni,allp,tn);if(sy)bubbleAt(q.x,q.y-92,sy);}});});
+    for(const j of tjs){if(g.enemies.some(e=>e.tjk===j.key))continue;if(j.x<cam.x-60||j.x>cam.x+W+60||j.y<cam.y-40||j.y-90>cam.y+H)continue;items.push({y:j.y,f:()=>{drawNpcFigure(j.x,j.y,{id:200+j.idx,pants:'#222',shirt:'#c43c3c',skin:'#f6d0aa',hair:'#111',hat:false},j.walk,j.f,false);txt('일진',j.x,j.y-82,13,'#ff7070',true,'center');}});}
+    for(const c of TOWN_CARS){const cp=carPos(c,tn);if(!cp||cp.x<cam.x-140||cp.x>cam.x+W+140||cp.y<cam.y-100||cp.y>cam.y+H+140)continue;items.push({y:cp.y+(cp.h?4:30),f:()=>{drawCar(c,cp);if(Math.hypot(cp.x-g.px,cp.y-g.py)<190)txt('빵빵!',cp.x,cp.y-(cp.h?58:70),16,'#ffd75a',true,'center');}});}
+    const wd=wdNow();if(wd)items.push({y:wd.y,f:()=>drawWanderer(wd)});
+    const qg=qgNow();if(qg)items.push({y:qg.y,f:()=>drawQuestGiver(qg)});
+  }
   for(const e of g.enemies)items.push({y:e.y+30,f:()=>drawEnemy(e)});
   items.push({y:g.py+30,f:drawPlayerSprite});
   if(SERVER_URL)for(const r of NET.players.values())items.push({y:r.y+30,f:()=>drawRemote(r)});
   items.sort((a,c)=>a.y-c.y);items.forEach(i=>i.f());
+  if(V.nearQ&&!V.nearW){const s='[E] 의뢰인과 대화';ctx.font='bold 16px '+FONT;const tw=ctx.measureText(s).width+24;rrect(g.px-tw/2,g.py-112,tw,30,10,'rgba(10,12,24,.85)','#7ac8ff');txt(s,g.px,g.py-91,16,'#7ac8ff',true,'center');}
+  if(V.nearW){const s='[E] 떠돌이 주민과 대화';ctx.font='bold 16px '+FONT;const tw=ctx.measureText(s).width+24;rrect(g.px-tw/2,g.py-112,tw,30,10,'rgba(10,12,24,.85)','#ffd75a');txt(s,g.px,g.py-91,16,'#ffd75a',true,'center');}
   const b=V.near;
-  if(b){
+  if(b&&!V.nearW&&!V.nearQ){
     const lk=isLocked(b),s=lk?'[잠김] '+lockReq(b):'[E] '+b.name+' 입장';
     ctx.font='bold 16px '+FONT;const tw=ctx.measureText(s).width+24;
     rrect(g.px-tw/2,g.py-112,tw,30,10,'rgba(10,12,24,.85)',lk?'#ff9090':'#ffd75a');txt(s,g.px,g.py-91,16,lk?'#ffb0b0':'#ffd75a',true,'center');
@@ -2617,6 +3057,7 @@ function drawVillageHud(){
   bar(16,53,300,7,P.xp/xpNeed(),'#468cff');
   txt('마을',350,30,22,'#ffd75a');
   txt('다음 스테이지 '+stage+(stage%5===0?' (BOSS)':'')+'   공격력 '+pAtk()+'  방어력 '+pDef(),350,52,13,'#fff',false);
+  {const c=qCur();if(c){const q=QBY[c.id];txt('📜 '+q.t+' ('+(c.n|0)+'/'+q.need+')',350,H-34,13,'#7ac8ff',false);}}
   txt('코인 '+P.coins,720,24,18,'#ffd75a');
   txt('[1]회복 ×'+P.potions[0]+'  [2]행운 ×'+P.potions[1]+'  [3]힘 ×'+P.potions[2],720,46,13,'#fff',false);
   drawNetStatus();
@@ -2634,11 +3075,12 @@ function drawVillageHud(){
     rrect(W/2-tw/2,78,tw,36,12,'rgba(10,12,24,.88)',V.banner.c);txt(V.banner.s,W/2,102,17,V.banner.c,true,'center');ctx.globalAlpha=1;
   }
   // 미니맵
-  const mw=186,mh=116,mx=W-mw-10,my=H-mh-26,sx=mw/WW,sy=mh/WH;
+  const mw=WH>WH0?150:186,mh=Math.round(mw*WH/WW),mx=W-mw-10,my=H-mh-26,sx=mw/WW,sy=mh/WH;
   rrect(mx,my,mw,mh,6,'rgba(8,10,20,.78)','rgba(255,255,255,.35)');
   ctx.fillStyle='rgba(255,255,255,.12)';ctx.fillRect(mx,my+500*sy,mw,250*sy);
   for(const k of BLOCKS){ctx.fillStyle='#3a3d4e';ctx.fillRect(mx+k.x*sx,my+k.y*sy,k.w*sx,k.h*sy);}
   for(const b of BUILDINGS){ctx.fillStyle=isLocked(b)?'#555':b.c;ctx.fillRect(mx+b.x*sx,my+b.y*sy,b.w*sx,b.h*sy);txt(b.name,mx+(b.x+b.w/2)*sx,my+(b.y+b.h/2)*sy+3,8,'#fff',true,'center');}
+  if(WH>WH0){for(const L of TOWN_LOTS){ctx.fillStyle=L.type==='park'||L.type==='plaza'?'#2f5d3b':'#3a4150';ctx.fillRect(mx+L.x*sx,my+L.y*sy,L.w*sx,L.h*sy);}const tn=TN_NOW();for(const n of TOWN_NPC){const q=npcPos(n,tn);ctx.fillStyle='rgba(255,255,255,.8)';ctx.fillRect(mx+q.x*sx-1,my+q.y*sy-1,2,2);}const wd=wdNow();if(wd)circ(mx+wd.x*sx,my+wd.y*sy,3.5,'#ffd75a');const qg=qgNow();if(qg)circ(mx+qg.x*sx,my+qg.y*sy,3.5,'#7ac8ff');for(const j of tjList(tjAt(tn)))circ(mx+j.x*sx,my+j.y*sy,3,'#ff3030');for(const c of TOWN_CARS){const cp=carPos(c,tn);if(cp){ctx.fillStyle=c.col;ctx.fillRect(mx+cp.x*sx-1.5,my+cp.y*sy-1.5,3,3);}}}
   for(const e of g.enemies)circ(mx+e.x*sx,my+e.y*sy,2.5,'#ff3030');
   circ(mx+g.px*sx,my+g.py*sy,3.5,'#ffee40');
   ctx.strokeStyle='rgba(255,255,255,.5)';ctx.lineWidth=1;ctx.strokeRect(mx+cam.x*sx,my+cam.y*sy,W*sx,H*sy);
@@ -2664,7 +3106,7 @@ function drawGame(){
     {const n=g.enemies.filter(e=>e.smoke).length;if(n)drawSmoke(n);}
   }
   for(const pr of g.projs){
-    if(pr.chair){pr.rot=(pr.rot||0)+.35;ctx.save();ctx.translate(pr.x,pr.y);ctx.rotate(pr.rot);ctx.translate(-pr.x,-pr.y);wheelchairMan(pr.x,pr.y+28,.5,P.wheelLevel,pr.rot,true,false);ctx.restore();}
+    if(pr.chair){pr.rot=(pr.rot||0)+.35;ctx.save();ctx.translate(pr.x,pr.y);ctx.rotate(pr.rot);ctx.translate(-pr.x,-pr.y);wheelchairMan(pr.x,pr.y+28,.5,P.wheelLevel,pr.rot,true,false,false,P.ccEq);ctx.restore();}
     else if(pr.needle){ln(pr.x-pr.vx*.035,pr.y-pr.vy*.035,pr.x,pr.y,4,'#7bdc5a');circ(pr.x,pr.y,4,'#d8ffc0');}
     else if(pr.sniper)ln(pr.x-pr.vx*.05,pr.y-pr.vy*.05,pr.x,pr.y,5,'#ff4040');
     else if(pr.mace){pr.rot+=.4;maceSprite(pr.x,pr.y,pr.r,pr.rot);}
@@ -2729,6 +3171,10 @@ const TITLES=[
   {id:'woo',name:'흑우',desc:'기이한 상점에서 구매한다.',grad:['#f2f2f8','#4a4a58'],bg:'#050508',got:()=>!!(P.cf&&P.cf.woo)},
   {id:'woo2',name:'그저 흑우',desc:'기이한 상점에서 구매한다.',grad:['#dcdce6','#2c2c38'],bg:'#000000',got:()=>!!(P.cf&&P.cf.woo2)},
   {id:'miser',name:'구두쇠',desc:'기이한 상점에서 구매한다.',grad:['#ffe9a0','#a8741a'],bg:'#1c1608',got:()=>!!(P.cf&&P.cf.miser)},
+  {id:'kindman',name:'친절한사람',desc:'의뢰인에게 코인 50개를 빌려준다.',grad:['#9affc8','#3adf8a'],bg:'#0a1c14',got:()=>!!(P.cf&&P.cf.kindman)},
+  {id:'coward',name:'쫄보',desc:'NPC의 1대1 결투 신청을 거절한다.',grad:['#c8d8ff','#8a9acf'],bg:'#10121c',got:()=>!!(P.cf&&P.cf.coward)},
+  {id:'meanguy',name:'야비한 놈',desc:'NPC의 1대1 결투 신청을 수락한다.',grad:['#ff8a5a','#b81a1a'],bg:'#1c0a08',got:()=>!!(P.cf&&P.cf.meanguy)},
+  {id:'truekiller',name:'진정한 일진 처리자',desc:'의뢰를 받고 일진 5000마리를 처치한다.',grad:['#ffe27a','#ff3a3a','#c05aff'],bg:'#120a14',got:()=>!!(P.cf&&P.cf.truekiller)},
   {id:'maceowner',name:'철퇴의 주인',desc:'철퇴를 얻는다.',grad:['#c8c8d0','#8a8a96'],bg:'#16161c',got:()=>owns('철퇴')},
   {id:'duel_bronze',name:'브론즈',desc:'결투 포인트 100 이상을 달성한다.',grad:['#e0a070','#8a4a1e'],bg:'#1c1008',got:()=>((P.duel|0)>=100||(P.duelMax|0)>=100)},
   {id:'duel_silver',name:'실버',desc:'결투 포인트 300 이상을 달성한다.',grad:['#f2f4f8','#8a94a8'],bg:'#10131a',got:()=>((P.duel|0)>=300||(P.duelMax|0)>=300)},
@@ -2802,6 +3248,7 @@ function renderInv(box,say,after){
   box.appendChild(sec('포션'));
   const pn=['회복포션','행운포션','힘포션'],pd=['HP 회복 (최대체력 40%, 최소 50)','다음 스테이지 클리어 보상 등급 UP','45초간 공격력 +10'];
   for(let i=0;i<3;i++)box.appendChild(rowEl('<b>'+pn[i]+'</b> ×'+P.potions[i]+' — '+pd[i],'사용',P.potions[i]>0,()=>{say(usePotion(i));after();}));
+  buildCcEquip(box,()=>{after();});
 }
 
 // ---- 인벤토리 모달 (게임 중)
@@ -2820,7 +3267,7 @@ $('invClose').onclick=closeInventory;
 // ---- 건물 메뉴 (상점 / 대장간 / 도박장 / 스테이지 / 광산)
 const BTABS={shop:[['shop','상점'],['inv','인벤토리'],['title','칭호']],forge:[['forge','대장간'],['inv','인벤토리'],['title','칭호']],casino:[['casino','도박장'],['title','칭호']],
   dungeon:[['stage','스테이지'],['inf','무한 모드'],['inv','인벤토리'],['title','칭호']],mine:[['mine','광산'],['inv','인벤토리'],['title','칭호']],
-  raid:[['raid','던전'],['inv','인벤토리'],['title','칭호']],tower:[['tower','마탑'],['inv','인벤토리'],['title','칭호']],world2:[['w2','2세계'],['inv','인벤토리'],['title','칭호']],world4:[['w4','4세계'],['inv','인벤토리'],['title','칭호']],rdhall:[['rd','레이드'],['inv','인벤토리'],['title','칭호']],odd:[['odd','기이한 상점'],['inv','인벤토리'],['title','칭호']],pvp:[['pvp','결투장'],['inv','인벤토리'],['title','칭호']],world3:[['w3','3세계'],['inv','인벤토리'],['title','칭호']],tp:[['tp','텔레포트'],['title','칭호']],lb:[['lb','리더보드'],['title','칭호']]};
+  raid:[['raid','던전'],['inv','인벤토리'],['title','칭호']],tower:[['tower','마탑'],['inv','인벤토리'],['title','칭호']],world2:[['w2','2세계'],['inv','인벤토리'],['title','칭호']],world4:[['w4','4세계'],['inv','인벤토리'],['title','칭호']],rdhall:[['rd','레이드'],['inv','인벤토리'],['title','칭호']],odd:[['odd','기이한 상점'],['inv','인벤토리'],['title','칭호']],pvp:[['pvp','결투장'],['inv','인벤토리'],['title','칭호']],chair:[['cc','커스터마이징'],['inv','인벤토리'],['title','칭호']],world3:[['w3','3세계'],['inv','인벤토리'],['title','칭호']],tp:[['tp','텔레포트'],['title','칭호']],lb:[['lb','리더보드'],['title','칭호']]};
 let bld=null,townTab='shop';
 function enterBuilding(b){
   if(isLocked(b)){banner(b.id==='world2'?'2세계는 스테이지 30에서 ???를 만나면 열립니다!':b.id==='world3'?'3세계는 2세계 30스테이지의 흑화 종현이를 쓰러뜨리면 열립니다!':b.id==='world4'?'4세계는 3세계 30스테이지의 강태를 쓰러뜨리면 열립니다!':b.name+'은(는) 스테이지 '+b.lock+'를 클리어하면 이용할 수 있어요!','#ffb0b0');return;}
@@ -2851,8 +3298,8 @@ function renderTown(){
   const tabs=$('tabs');tabs.innerHTML='';
   BTABS[bld].forEach(([k,n])=>{const b=el('button',townTab===k?'on':'',n);b.onclick=()=>{townTab=k;renderTown();};tabs.appendChild(b);});
   const body=$('tbody'),v=body.scrollTop;body.innerHTML='';
-  if(townTab==='shop')buildShop(body);else if(townTab==='forge')buildForge(body);else if(townTab==='casino')buildCasino(body);
-  else if(townTab==='pvp')buildPvp(body);else if(townTab==='w4')buildW4(body);else if(townTab==='stage')buildStage(body);else if(townTab==='inf')buildInf(body);else if(townTab==='mine')buildMine(body);else if(townTab==='raid')buildRaid(body);else if(townTab==='tower')buildTower(body);else if(townTab==='w2')buildW2(body);else if(townTab==='w3')buildW3(body);else if(townTab==='tp')buildTp(body);else if(townTab==='lb')buildLb(body);else if(townTab==='rd')buildRd(body);else if(townTab==='odd')buildOdd(body);else if(townTab==='title')buildTitles(body);else renderInv(body,say,renderTown);
+  if(townTab==='shop')buildShop(body);else if(townTab==='forge'){buildForge(body);buildCcEquip(body,renderTown);}else if(townTab==='casino')buildCasino(body);
+  else if(townTab==='cc')buildCc(body);else if(townTab==='pvp')buildPvp(body);else if(townTab==='w4')buildW4(body);else if(townTab==='stage')buildStage(body);else if(townTab==='inf')buildInf(body);else if(townTab==='mine')buildMine(body);else if(townTab==='raid')buildRaid(body);else if(townTab==='tower')buildTower(body);else if(townTab==='w2')buildW2(body);else if(townTab==='w3')buildW3(body);else if(townTab==='tp')buildTp(body);else if(townTab==='lb')buildLb(body);else if(townTab==='rd')buildRd(body);else if(townTab==='odd')buildOdd(body);else if(townTab==='title')buildTitles(body);else renderInv(body,say,renderTown);
   body.scrollTop=v;
 }
 function buildInf(b){
@@ -2871,14 +3318,14 @@ function buildInf(b){
     if(NET.q==='wait'){try{NET.ws.send(JSON.stringify({t:'qcancel'}));}catch(e){}NET.q=null;NET.msg='';renderTown();return;}
     if(!SERVER_URL){NET.msg='온라인 서버가 설정되어 있지 않습니다. (서버 주소 필요)';renderTown();return;}
     if(!(NET.on&&NET.ws&&NET.ws.readyState===1)){NET.msg='서버에 연결되지 않았습니다. 잠시 후 다시 시도하세요.';renderTown();return;}
-    NET.q='wait';NET.msg='';NET.ws.send(JSON.stringify({t:'q2',n:P.name,lv:P.level,w:P.wheelLevel,dv:P.devCode?1:0}));renderTown();};
+    NET.q='wait';NET.msg='';NET.ws.send(JSON.stringify({t:'q2',n:P.name,lv:P.level,w:P.wheelLevel,dv:P.devCode?1:0,cc:P.ccEq||''}));renderTown();};
   b.appendChild(b2);
   const b4=el('button','',NET.q==='wait4'?'⏳ 팀원을 찾는 중… (눌러서 취소)':'🌐 스쿼드 시작 (온라인 4명 · 넓은 맵 · 5초마다 13명+)');b4.style.cssText='display:block;margin:10px 0;padding:12px 18px;font-size:17px;background:'+(ok?'#7a3ac8':'#555');
   b4.onclick=()=>{if(!ok)return;
     if(NET.q==='wait4'){try{NET.ws.send(JSON.stringify({t:'qcancel'}));}catch(e){}NET.q=null;NET.msg='';renderTown();return;}
     if(!SERVER_URL){NET.msg='온라인 서버가 설정되어 있지 않습니다. (서버 주소 필요)';renderTown();return;}
     if(!(NET.on&&NET.ws&&NET.ws.readyState===1)){NET.msg='서버에 연결되지 않았습니다. 잠시 후 다시 시도하세요.';renderTown();return;}
-    NET.q='wait4';NET.msg='';NET.ws.send(JSON.stringify({t:'q4',n:P.name,lv:P.level,w:P.wheelLevel,dv:P.devCode?1:0}));renderTown();};
+    NET.q='wait4';NET.msg='';NET.ws.send(JSON.stringify({t:'q4',n:P.name,lv:P.level,w:P.wheelLevel,dv:P.devCode?1:0,cc:P.ccEq||''}));renderTown();};
   b.appendChild(b4);
   if(NET.msg)b.appendChild(line('<span style="color:#ffb0b0">'+NET.msg+'</span>'));
   b.appendChild(sec('내 상태'));
@@ -2990,7 +3437,7 @@ function buildRd(b){
       if(mine){try{NET.ws.send(JSON.stringify({t:'qcancel'}));}catch(e){}NET.q=null;NET.msg='';renderTown();return;}
       if(!open||dis)return;
       if(raidBan(P.weapon)){NET.msg=RD_MSG;renderTown();return;}
-      NET.q='waitr';NET.rsz=sz;NET.msg='';NET.ws.send(JSON.stringify({t:'qr',sz:sz,n:P.name,lv:P.level,w:P.wheelLevel,dv:P.devCode?1:0}));renderTown();};
+      NET.q='waitr';NET.rsz=sz;NET.msg='';NET.ws.send(JSON.stringify({t:'qr',sz:sz,n:P.name,lv:P.level,w:P.wheelLevel,dv:P.devCode?1:0,cc:P.ccEq||''}));renderTown();};
     b.appendChild(bt);};
   mkBt(4,'⚔ 레이드 입장 (최대 4인 파티 매칭)');
   mkBt(2,'⚔ 레이드 2인 큐 (정확히 2명이 모이면 시작)');
@@ -3236,7 +3683,7 @@ function buildPvp(b){
     if(!on){NET.msg='서버에 연결되지 않았습니다. 잠시 후 다시 시도하세요.';renderTown();return;}
     if(NET.q==='wait'||NET.q==='wait4'||NET.q==='waitr'){NET.msg='다른 대기열에 있습니다. 먼저 취소하세요.';renderTown();return;}
     if(pvBan(P.weapon)){NET.msg=PV_MSG;renderTown();return;}
-    NET.q='waitp';NET.msg='';NET.ws.send(JSON.stringify({t:'qp',n:P.name,lv:P.level,w:P.wheelLevel,dv:P.devCode?1:0,dp:d}));renderTown();};
+    NET.q='waitp';NET.msg='';NET.ws.send(JSON.stringify({t:'qp',n:P.name,lv:P.level,w:P.wheelLevel,dv:P.devCode?1:0,cc:P.ccEq||'',dp:d}));renderTown();};
   b.appendChild(bt);
   b.appendChild(line('<span style="color:#9fb4d8">정확히 2명이 모이면 바로 시작합니다(대기 시간 제한 없음). 대기 중에는 이 창을 닫지 마세요. 시작 후 3초간 준비 시간이 있고 그동안은 피해를 주고받을 수 없습니다.</span>'));
   if(NET.msg)b.appendChild(line('<span style="color:#ffb0b0">'+NET.msg+'</span>'));
@@ -3252,6 +3699,57 @@ function drawPvpHall(b){
   ctx.fillStyle='#050202';ctx.beginPath();ctx.moveTo(cx-60,y+h);ctx.lineTo(cx-60,py);ctx.arc(cx,py,60,Math.PI,0);ctx.lineTo(cx+60,y+h);ctx.closePath();ctx.fill();
   circ(cx,py,14+Math.sin(T*4)*3,'hsla('+(Math.sin(T)*20)+',90%,55%,.9)');circ(cx,py,7,'#fff');
   signBoard('결투장',cx,y-6,120);
+}
+
+// ---- 커스터마이징 샵
+function ccEquipRow(cd,after){
+  const own=ccList().includes(cd.id),eq=P.ccEq===cd.id,gr=CHAIR_GR[cd.gr];
+  const r=rowEl('<span style="display:inline-block;width:46px;height:14px;border-radius:7px;vertical-align:middle;margin-right:8px;border:1px solid #fff;background:'+ccCss(cd)+'"></span><b style="color:'+gr.color+'">['+gr.label+']</b> '+(own?cd.n:'<span style="color:#777">'+cd.n+' (미보유)</span>'),eq?'장착 중':'장착',own&&!eq,()=>{P.ccEq=cd.id;try{saveGame();}catch(e){}after();});
+  return r;
+}
+function buildCcEquip(b,after){
+  b.appendChild(sec('🎨 휠체어 색 (장착하면 다른 사람에게도 보여요)'));
+  const own=CHAIR_COLORS.filter(c=>ccList().includes(c.id));
+  if(!own.length){b.appendChild(line('<span style="color:#999">보유한 휠체어 색이 없습니다. 마을의 [커스터마이징 샵]에서 구매하세요.</span>'));return;}
+  const off=rowEl('기본 색 (레벨에 따른 휠체어 색)',P.ccEq?'기본으로':'사용 중',!!P.ccEq,()=>{P.ccEq=null;try{saveGame();}catch(e){}after();});b.appendChild(off);
+  own.forEach(cd=>b.appendChild(ccEquipRow(cd,after)));
+}
+function ccBuyDraw(){
+  if(P.coins<CC_DRAW)return {ok:false,msg:'코인이 부족합니다. ('+CC_DRAW.toLocaleString()+'코인 필요)'};
+  P.coins-=CC_DRAW;const cd=ccRoll(Math.random()),dup=ccList().includes(cd.id);if(!dup)P.cc.push(cd.id);
+  try{saveGame();checkTitles();}catch(e){}
+  return {ok:true,cd,dup,msg:'['+CHAIR_GR[cd.gr].label+'] '+cd.n+' 획득!'+(dup?' (이미 가지고 있는 색이라 중복 — 보유 유지)':' 새로운 색이에요!')};
+}
+function ccBuyPick(id){
+  const cd=CC_BY[id];if(!cd||cd.gr==='L')return {ok:false,msg:'전설 등급은 고를 수 없습니다.'};
+  if(ccList().includes(id))return {ok:false,msg:'이미 가지고 있는 색입니다.'};
+  if(P.coins<CC_PICK)return {ok:false,msg:'코인이 부족합니다. ('+CC_PICK.toLocaleString()+'코인 필요)'};
+  P.coins-=CC_PICK;P.cc.push(id);try{saveGame();}catch(e){}
+  return {ok:true,cd,msg:cd.n+' 구매 완료!'};
+}
+let ccMsg='';
+function buildCc(b){
+  b.appendChild(sec('🎨 커스터마이징 샵'));
+  b.appendChild(line('<b style="color:#ffd24a">'+CC_DRAW.toLocaleString()+'코인</b>으로 <b>랜덤 휠체어 색</b>을 뽑습니다. &nbsp; <span style="color:#d8d8d8">일반 70%</span> · <span style="color:#5ab4ff">레어 20%</span> · <span style="color:#ffb43c">전설 10%</span>'));
+  b.appendChild(line('일반: 빨강·주황·노랑·파랑·보라·핑크·연두 &nbsp;/&nbsp; 레어: 빨강-파랑·노랑-초록·핑크-파랑 그라데이션 &nbsp;/&nbsp; 전설: 무지개색·검정-하양 그라데이션'));
+  b.appendChild(rowEl('<b>랜덤 색 뽑기</b> &nbsp; <span style="color:#ffd24a">'+CC_DRAW.toLocaleString()+'코인</span>','뽑기',P.coins>=CC_DRAW,()=>{ccMsg=ccBuyDraw().msg;renderTown();}));
+  b.appendChild(sec('🎯 색 지정 구매 (레어 등급까지) — '+CC_PICK.toLocaleString()+'코인'));
+  CHAIR_COLORS.filter(c=>c.gr!=='L').forEach(cd=>{
+    const own=ccList().includes(cd.id),gr=CHAIR_GR[cd.gr];
+    b.appendChild(rowEl('<span style="display:inline-block;width:46px;height:14px;border-radius:7px;vertical-align:middle;margin-right:8px;border:1px solid #fff;background:'+ccCss(cd)+'"></span><b style="color:'+gr.color+'">['+gr.label+']</b> '+cd.n+(own?' <span style="color:#7aff9a">보유</span>':''),own?'보유 중':'구매',!own&&P.coins>=CC_PICK,()=>{ccMsg=ccBuyPick(cd.id).msg;renderTown();}));
+  });
+  b.appendChild(line('내 코인 <b style="color:#ffd24a">'+P.coins.toLocaleString()+'</b>'+(ccMsg?' &nbsp; <span style="color:#ffd0a0">'+ccMsg+'</span>':'')));
+  buildCcEquip(b,renderTown);
+}
+function drawChairShop(b){
+  const {x,y,w,h}=b,cx=x+w/2,T=g.clock,py=y+h-50;
+  ctx.fillStyle='#2a1030';ctx.fillRect(x,y+40,w,h-40);bricks(x,y+40,w,h-40,'rgba(255,140,220,.2)',36,18);
+  ctx.fillStyle='#4a1a52';ctx.beginPath();ctx.moveTo(x-12,y+44);ctx.lineTo(cx,y-46);ctx.lineTo(x+w+12,y+44);ctx.closePath();ctx.fill();
+  ctx.fillStyle='#120618';ctx.beginPath();ctx.moveTo(cx-56,y+h);ctx.lineTo(cx-56,py);ctx.arc(cx,py,56,Math.PI,0);ctx.lineTo(cx+56,y+h);ctx.closePath();ctx.fill();
+  const rb=CC_BY.rainbow;
+  ctx.save();wheelchairMan(x+90,y+170,.9,6,T*3,true,false,false,['red','blue','yellow','rainbow'][Math.floor(T/1.5)%4]);ctx.restore();
+  ctx.save();wheelchairMan(x+w-90,y+170,.9,6,T*3,false,false,false,['pink','bw','lime','pkb'][Math.floor(T/1.5)%4]);ctx.restore();
+  signBoard('커스터마이징 샵',cx,y-6,170);
 }
 function drawOddShop(b){
   const {x,y,w,h}=b,cx=x+w/2,T=g.clock,py=y+h-50;
@@ -3530,6 +4028,12 @@ function codeSubmit(){
     if(P.firstRanker){m.style.color='#ff8';m.textContent='이미 칭호를 받았습니다. (퍼스트랭커)';return;}
     P.firstRanker=true;checkTitles();m.style.color='#8f8';m.textContent='칭호 획득! 퍼스트랭커 (칭호 탭에서 장착하세요)';
     try{saveGame();}catch(e){}
+  }else if(c==='도와나억우랬어용?'){
+    if(!P||!P.bag){m.style.color='#f88';m.textContent='먼저 게임을 시작(START)한 뒤 입력하세요.';return;}
+    P.cf=P.cf||{};
+    if(P.cf.coin136){m.style.color='#ff8';m.textContent='이미 사용한 코드입니다. (136만 코인)';return;}
+    P.cf.coin136=true;P.coins+=1360000;checkTitles();m.style.color='#8f8';m.textContent='1,360,000 코인을 받았습니다!';
+    try{saveGame();}catch(e){}
   }else{m.style.color='#f88';m.textContent='올바르지 않은 코드입니다.';}
 }
 $('codeBtn').onclick=codeOpen;$('codeClose').onclick=codeClose;$('codeOk').onclick=codeSubmit;
@@ -3594,6 +4098,7 @@ $('skipStory').onclick=endStory;
 
 addEventListener('keydown',e=>{
   if(e.target&&(e.target.id==='bakText'||$('bakModal').style.display==='block'))return;
+  if(npcModalKeys(e))return;
   if(scene==='town'){if(e.code==='Escape'||(e.code==='KeyT'&&bld==='tp')||(e.code==='KeyL'&&bld==='lb'))exitBuilding();return;}
   if(scene!=='game')return;
   if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].indexOf(e.code)>=0)e.preventDefault();
@@ -3612,7 +4117,7 @@ addEventListener('keydown',e=>{
   else if(e.code==='KeyL'){if(g.mode==='VILLAGE')openLeaderboard();}
   else if(e.code==='KeyC'){if(g.mode==='VILLAGE'){e.preventDefault();chatOpen();}}
   else if(e.code==='KeyF'){useR();useArmorE();useMechF();}                                       // F: 악마의 속삭임 (R 스킬 무기 장착 중에도 사용)
-  else if(e.code==='KeyE'){if(g.mode==='VILLAGE'&&V.near)enterBuilding(V.near);else if(wSkill()==='undead')summonNormal();else useWeaponE();}   // 마을: 건물 입장
+  else if(e.code==='KeyE'){if(g.mode==='VILLAGE'&&V.nearW)wdOpen();else if(g.mode==='VILLAGE'&&V.nearQ)qgOpen();else if(g.mode==='VILLAGE'&&V.near)enterBuilding(V.near);else if(wSkill()==='undead')summonNormal();else useWeaponE();}   // 마을: 건물 입장
   else if(e.code==='KeyP'){if(!coMode()&&(g.mode==='STAGE'||g.mode==='TUTORIAL'||g.mode==='VILLAGE'))g.userPaused=!g.userPaused;}
   else if(e.code==='Enter'){
     if(g.mode==='CLEAR')leaveClear();else if(g.mode==='DEAD')leaveDead();else if(g.mode==='TUTORIAL'&&g.tStep>=4)endTutorial();else if(g.mode==='VILLAGE'&&V.near)enterBuilding(V.near);else if(g.mode==='VILLAGE'){e.preventDefault();chatOpen();}
@@ -3657,7 +4162,7 @@ const mateStructUpdate=(r,list)=>{
     o.kind=a[1]?'pad':'turret';o.r=a[1]?30:20;o.tx=a[2];o.ty=a[3];o.hp=a[4];o.lv=a[5];o.aim=a[6]||0;}
   for(const id of [...r.stx.keys()])if(!seen.has(id))r.stx.delete(id);
 };
-const newMate=o=>({stx:new Map(),i:o.i,n:o.n,lv:o.lv,w:o.w,dv:o.dv,dp:o.dp|0,x:480,y:300,tx:480,ty:300,f:1,hp:0,tm:0,dead:0,ended:false,left:false,rot:0,a:0,at:0,ak:0,wk:'',wr:0,alx:new Map(),hits:[],stun:0});
+const newMate=o=>({stx:new Map(),i:o.i,n:o.n,lv:o.lv,w:o.w,dv:o.dv,cc:o.cc||'',dp:o.dp|0,x:480,y:300,tx:480,ty:300,f:1,hp:0,tm:0,dead:0,ended:false,left:false,rot:0,a:0,at:0,ak:0,wk:'',wr:0,alx:new Map(),hits:[],stun:0});
 const mateBy=i=>mates().find(m=>m.i===i);
 function mateAllyUpdate(r,list){   // 동료가 소환한 아군: [id,x,y,hp%,방향,총종류,보스,셔츠,머리,방망이,조준]
   const seen=new Set();
@@ -3681,7 +4186,7 @@ function netConnect(){
   ws.onopen=()=>{NET.on=true;NET.retry=0;NET.last=null;ws.send(JSON.stringify({t:'join',n:P.name,lv:P.level,ti:P.titleEq||''}));if(NET.lbOn)ws.send(JSON.stringify({t:'lb',on:1}));};
   ws.onmessage=ev=>{let m;try{m=JSON.parse(ev.data);}catch(e){return;}
     if(m.t==='welcome')NET.id=m.id;
-    else if(m.t==='match'){if((NET.q!=='wait'&&NET.q!=='wait4'&&NET.q!=='waitr'&&NET.q!=='waitp')||scene!=='town'||(!!m.raid)!==(NET.q==='waitr')||(!!m.pvp)!==(NET.q==='waitp')){try{ws.send(JSON.stringify({t:'rend',tm:0}));}catch(e){}return;}NET.q='in';NET.me=m.idx||0;NET.size=m.size||2;NET.mates=(m.mates||[{i:1-(m.idx||0),n:m.n,lv:m.lv,w:m.w,dv:m.dv}]).map(newMate);
+    else if(m.t==='match'){if((NET.q!=='wait'&&NET.q!=='wait4'&&NET.q!=='waitr'&&NET.q!=='waitp')||scene!=='town'||(!!m.raid)!==(NET.q==='waitr')||(!!m.pvp)!==(NET.q==='waitp')){try{ws.send(JSON.stringify({t:'rend',tm:0}));}catch(e){}return;}NET.q='in';NET.me=m.idx||0;NET.size=m.size||2;NET.mates=(m.mates||[{i:1-(m.idx||0),n:m.n,lv:m.lv,w:m.w,dv:m.dv,cc:m.cc}]).map(newMate);
       if(scene==='town'){$('town').style.display='none';if(m.pvp)startPv(m.idx||0);else if(m.raid)startRd(m.role,NET.size,m.wid);else startInf(true,m.role,NET.size);}}
     else if(m.t==='rdno'){if(NET.q==='waitr')NET.q=null;NET.msg=m.r==='cool'?'클리어 후 10분간은 다시 입장할 수 없습니다. ('+fmtClock(m.s)+' 남음)':'레이드가 열려 있지 않습니다.';if(scene==='town'&&bld==='rdhall')renderTown();}
     else if(m.t==='ppos'||m.t==='rel'||m.t==='pend'||m.t==='pleft')roomMsg(m);
@@ -3695,7 +4200,7 @@ function netConnect(){
       if(scene==='town'&&bld==='rdhall'&&townTab==='rd'&&performance.now()-(NET.rdT||0)>900){NET.rdT=performance.now();const bd=$('tbody'),v=bd.scrollTop;bd.innerHTML='';buildRd(bd);bd.scrollTop=v;}const seen=new Set();
       for(const q of m.p){seen.add(q.id);let r=NET.players.get(q.id);
         if(!r){r={id:q.id,x:q.x,y:q.y,rot:0};NET.players.set(q.id,r);}
-        r.n=q.n;r.lv=q.lv;r.ti=q.ti;r.w=q.w;r.dv=q.dv;r.f=q.f;r.tx=q.x;r.ty=q.y;}
+        r.n=q.n;r.lv=q.lv;r.ti=q.ti;r.w=q.w;r.dv=q.dv;r.cc=q.cc;r.f=q.f;r.tx=q.x;r.ty=q.y;}
       for(const id of [...NET.players.keys()])if(!seen.has(id))NET.players.delete(id);}};
   const gone=()=>{if(NET.ws!==ws)return;NET.ws=null;NET.on=false;NET.sPend=null;NET.id=null;NET.players.clear();NET.away=true;if(NET.q==='wait'||NET.q==='wait4'||NET.q==='waitr'||NET.q==='waitp'){NET.q=null;NET.msg='서버 연결이 끊겼습니다.';}for(const m of mates()){m.left=true;m.dead=1;}if(scene==='game'&&isPvp()){if(g.pv&&!g.pv.over)pvLose(true);}else if(scene==='game'&&g.inf&&g.inf.co)coCheckOver();NET.retry++;NET.nextTry=performance.now()+Math.min(30000,1000*Math.pow(2,NET.retry));};
   ws.onclose=gone;ws.onerror=()=>{try{ws.close();}catch(e){}};
@@ -3721,22 +4226,22 @@ function netMain(dt,inV){
     NET.sendT-=dt;
     if(inV){
       if(NET.sendT<=0){NET.sendT=.1;const f=(scene==='game'&&g.mx<g.px)?0:1,
-        cur=Math.round(g.px)+','+Math.round(g.py)+','+f+','+P.level+','+(P.titleEq||'')+','+P.wheelLevel+','+(P.devCode?1:0);
-        if(cur!==NET.last||NET.sendT<=-1||!NET.hb||performance.now()-NET.hb>1000){NET.last=cur;NET.hb=performance.now();NET.ws.send(JSON.stringify({t:'pos',n:P.name,x:Math.round(g.px),y:Math.round(g.py),f,lv:P.level,ti:P.titleEq||'',w:P.wheelLevel,dv:P.devCode?1:0}));}}
+        cur=Math.round(g.px)+','+Math.round(g.py)+','+f+','+P.level+','+(P.titleEq||'')+','+P.wheelLevel+','+(P.devCode?1:0)+','+(P.ccEq||'');
+        if(cur!==NET.last||NET.sendT<=-1||!NET.hb||performance.now()-NET.hb>1000){NET.last=cur;NET.hb=performance.now();NET.ws.send(JSON.stringify({t:'pos',n:P.name,x:Math.round(g.px),y:Math.round(g.py),f,lv:P.level,ti:P.titleEq||'',w:P.wheelLevel,dv:P.devCode?1:0,cc:P.ccEq||''}));}}
       NET.away=false;
     }else if(!NET.away||performance.now()-(NET.hb||0)>3000){NET.away=true;NET.hb=performance.now();NET.ws.send(JSON.stringify({t:'away',n:P.name,lv:P.level,ti:P.titleEq||''}));}
   }
   for(const r of NET.players.values()){const dx=r.tx-r.x,dy=r.ty-r.y,k=Math.min(1,dt*12);r.x+=dx*k;r.y+=dy*k;r.rot+=Math.hypot(dx,dy)*k/26;}
 }
 function drawRemote(r){
-  ctx.save();ctx.globalAlpha=.92;wheelchairMan(r.x,r.y+30,.62,r.w||0,r.rot,r.f===1,false,!!r.dv);ctx.restore();
+  ctx.save();ctx.globalAlpha=.92;wheelchairMan(r.x,r.y+30,.62,r.w||0,r.rot,r.f===1,false,!!r.dv,r.cc);ctx.restore();
   txt((r.n||'')+'  Lv.'+(r.lv||1),r.x,r.y-48,13,'#bfeaff',true,'center');
   {const b=NET.bub.get(r.id);if(b&&performance.now()-b.t<6000)bubbleAt(r.x,r.y-92,b.m);}
   if(r.ti){const t=titleDef(r.ti);if(t){ctx.font='bold 12px '+FONT;const w=ctx.measureText(t.name).width+16;titleBadge(r.ti,r.x-w/2,r.y-70,12);}}
 }
 function drawPartners(){for(const r of mates())if(!r.left)drawPartner(r);}
 function drawPartner(r){
-  ctx.save();ctx.globalAlpha=r.dead?.35:.95;wheelchairMan(r.x,r.y+30,.62,r.w||0,r.rot,r.f===1,false,!!r.dv);ctx.restore();
+  ctx.save();ctx.globalAlpha=r.dead?.35:.95;wheelchairMan(r.x,r.y+30,.62,r.w||0,r.rot,r.f===1,false,!!r.dv,r.cc);ctx.restore();
   if(!r.dead){   // 동료의 무기/공격 모션
     const ca=Math.cos(r.ak),sa=Math.sin(r.ak),wk=r.wk;
     if(wk==='ak'){const gx=r.x+ca*14,gy=r.y-6+sa*14;ln(gx,gy,gx+ca*36,gy+sa*36,7,'#3c3c46');ln(gx+ca*10,gy+sa*10,gx+ca*18,gy+sa*18+7,5,'#6a5238');if(r.a===2&&r.at>0)circ(gx+ca*42,gy+sa*42,9,'rgba(255,220,100,.9)');}
