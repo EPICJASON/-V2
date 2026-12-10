@@ -95,7 +95,7 @@
   <div id="mob">
     <div id="joy"><div id="knob"></div></div>
     <button id="mAtk">공격</button><button id="mE">E<br>스킬/입장</button><button id="mR">R<br>스킬</button><button id="mF">F<br>스킬</button><button id="mQ">Q</button>
-    <div id="mrow"><button id="m1">1<br>회복</button><button id="m2">2<br>행운</button><button id="m3">3<br>힘</button><button id="m4">4<br>부활</button><button id="m5">5<br>물약</button><button id="mI">인벤</button><button id="mP">일시<br>정지</button><button id="mT">이동</button></div>
+    <div id="mrow"><button id="m1">1<br>회복</button><button id="m2">2<br>행운</button><button id="m3">3<br>힘</button><button id="m4">4<br>부활</button><button id="m5">5<br>물약</button><button id="m6">6<br>치즈</button><button id="mI">인벤</button><button id="mP">일시<br>정지</button><button id="mT">이동</button></div>
   </div>
   <button id="codeBtn">🔑 코드 입력</button>
   <div id="npcModal" class="ov"><div id="npcBox"></div></div>
@@ -147,6 +147,7 @@
 "use strict";
 // ============================================================ 기본
 const W=960,H=600,AX=30,AY=175,AW=900,AH=390,PR=20,RANGE=95,FINAL=15;
+const PRf=()=>(typeof g!=='undefined'&&g&&g.fat)?PR*2:PR;   // 치즈버거: 살이 쪄서 피격 판정 2배
 try{document.fonts.load('bold 16px "Noto Sans KR"');document.fonts.load('16px "Noto Sans KR"');}catch(e){}
 const FONT='"Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR","Noto Sans CJK KR",sans-serif';
 const cv=document.getElementById('c'),ctx=cv.getContext('2d');
@@ -242,7 +243,7 @@ function newPlayer(name){
 const maxHp=(p=P)=>100+(p.level-1)*15+p.wheelLevel*10+(p.wheelPart?p.wheelPart.hpBonus:0)+(p.armor?p.armor.hpBonus||0:0);
 const pAtk=()=>((P.weapon?totalAtk(P.weapon):2)+(P.level-1)+(P.powerTime>0?10:0)+(P.wheelPart?P.wheelPart.atk:0))*(P.sT>0?(P.sM||1):1);
 const pDef=()=>(P.armor?totalDef(P.armor):0)+P.wheelLevel+(P.wheelPart?P.wheelPart.def:0);
-const pSpeed=()=>230*(1+P.wheelLevel*.04+(P.wheelPart?P.wheelPart.speedBonus:0)+(P.armor&&P.armor.speedBonus||0));
+const pSpeed=()=>230*(1+P.wheelLevel*.04+(P.wheelPart?P.wheelPart.speedBonus:0)+(P.armor&&P.armor.speedBonus||0))*(g&&g.spdT>0?1.2:1);
 const xpNeed=()=>30+20*P.level;
 const LUCK_MAX=50,INF_POT_MAX=3;   // 행운포션 최대 보유 50개 / 무한 모드에서 회복·힘포션 각 3개까지 사용
 const addPotion=(i,n)=>{const before=P.potions[i];P.potions[i]=Math.min(i===1?LUCK_MAX:1e9,before+(n||1));return P.potions[i]>before;};
@@ -485,6 +486,7 @@ function resetCommon(){
   g.enemies=[];g.projs=[];g.texts=[];g.queue=[];g.keys={};
   g.px=AX+160;g.py=AY+AH/2;g.clock=10;g.lastCombat=0;g.regenAcc=0;g.invuln=0;g.attackCd=0;g.swingT=0;g.subCd=1;
   g.mouseDown=false;g.paused=false;g.userPaused=false;scene='game';
+  g.pz=[];g.invT=0;g.spdT=0;g.fat=false;g.bc=0;g.bcb=null;
   g.noPass=false;g.w3=false;g.w3Pot=0;g.pCharge=0;g.passive=null;g.passives=[];g.choices=[];g.ally=null;g.pStun=0;g.qCd=0;g.demonOn=false;g.bombUsed=false;
   g.structs=[];g.gears=0;g.build=null;g.padStand=0;g.padT=0;g.scN=2;g.scT=0;g.thrustT=0;g.spinT=0;g.yj=0;g.yjHeat=0;g.refl=[];g.allies=[];g.petDone=false;g.souls=[];g.ss=[];g.cdE=0;g.cdR=0;g.dash=null;g.akFlash=0;g.deathFrom=null;g.alt=null;g.waves=null;g.eid=0;g.spec=false;g.gHits=[];g.gStun=0;g.guest=false;g.host=false;g.pmap=null;g.eps=[];g.marks=[];g.cut=null;g.shield=0;g.soul=0;g.storms=[];g.fx=[];g.later=[];g.pst=null;g.tf=null;g.warpReady=false;g.warpT=0;g.bowN=0;g.mc=0;
   setArena();
@@ -900,6 +902,8 @@ function coRecv(d,from){
   if(!g.inf||!g.inf.co)return;
   if(g.inf.pvp){pvRecv(d,from);return;}
   if(d.k==='mh'){const m=mateBy(from);if(m)m.mh=Math.max(1,+d.mh||1);return;}
+  if(d.k==='pf'){potRecv(d);return;}
+  if(d.k==='sl'){const e=g.enemies.find(x=>x.id===d.id);if(e){e.slow=Math.max(e.slow||0,+d.t||2);e.slowF=+d.f||.7;}return;}
   if(g.guest){
     if(d.k==='s'){
       g.inf.t=d.tm;g.inf.kills=d.kl;
@@ -990,9 +994,9 @@ function updateEps(dt){
     p.x+=p.vx*dt;p.y+=p.vy*dt;p.life-=dt;
     if(p.bread){for(const t of g.enemies)if(t!==p.from&&!t.dummy&&t.hp>0&&Math.hypot(p.x-t.x,p.y-t.y)<t.r+(p.r||6)){t.hp=Math.min(t.maxHp,t.hp+500);ftext(t.x,t.y-70,'+500 회복','#7aff9a',18);return false;}}
     for(const m of am)if(Math.hypot(p.x-m.x,p.y-m.y)<PR+(p.r||6)){hitMate(m,p.dmg,p.fixed);if(p.stun)m.stun=Math.max(m.stun||0,p.stunT||1.5);return false;}
-    if(!g.spec&&Math.hypot(p.x-g.px,p.y-g.py)<PR+(p.r||6)){hurtPlayer(p.dmg,p.fixed);if(p.charge){g.pCharge=p.charge;g.dash=null;ftext(g.px,g.py-70,'강제 돌진!','#7aff9a',22);}if(p.stun){g.pStun=Math.max(g.pStun,p.stunT||1.5);ftext(g.px,g.py-70,'스턴!','#c070ff',22);}return false;}
+    if(!g.spec&&Math.hypot(p.x-g.px,p.y-g.py)<PRf()+(p.r||6)){hurtPlayer(p.dmg,p.fixed);if(p.charge){g.pCharge=p.charge;g.dash=null;ftext(g.px,g.py-70,'강제 돌진!','#7aff9a',22);}if(p.stun){g.pStun=Math.max(g.pStun,p.stunT||1.5);ftext(g.px,g.py-70,'스턴!','#c070ff',22);}return false;}
     return p.life>0&&p.x>B.x0-30&&p.x<B.x1+30&&p.y>B.y0-30&&p.y<B.y1+30;});
-  for(const m of g.marks){m.t-=dt;if(m.t<=0&&!m.done){m.done=true;m.fl=.25;if(!g.spec&&Math.hypot(g.px-m.x,g.py-m.y)<m.r+PR*.5){hurtPlayer(m.dmg,m.fixed);if(m.stun){g.pStun=Math.max(g.pStun,m.stun);ftext(g.px,g.py-70,'감전!','#fff060',22);}}for(const q of am)if(Math.hypot(q.x-m.x,q.y-m.y)<m.r+PR*.5)hitMate(q,m.dmg,m.fixed);}if(m.done)m.fl-=dt;}
+  for(const m of g.marks){m.t-=dt;if(m.t<=0&&!m.done){m.done=true;m.fl=.25;if(!g.spec&&Math.hypot(g.px-m.x,g.py-m.y)<m.r+PRf()*.5){hurtPlayer(m.dmg,m.fixed);if(m.stun){g.pStun=Math.max(g.pStun,m.stun);ftext(g.px,g.py-70,'감전!','#fff060',22);}}for(const q of am)if(Math.hypot(q.x-m.x,q.y-m.y)<m.r+PR*.5)hitMate(q,m.dmg,m.fixed);}if(m.done)m.fl-=dt;}
   g.marks=g.marks.filter(m=>!m.done||m.fl>0);
 }
 // ---- 마탑 (스테이지 16 클리어 후): 몹은 항상 스테이지 30급
@@ -1196,6 +1200,7 @@ function cadHit(e,dmg,tag,c){
 }
 function hitEnemy(e,base,cx,cy){
   const w=P.weapon;let dmg=base,tag=null,c='#fff';
+  cloakRoll();
   if(w){
     if(w.kill>0&&!e.pvp&&Math.random()<w.kill){dmg=e.boss?Math.max(dmg,Math.floor(e.maxHp*.25)):e.hp;tag='즉사!';c='#ff50ff';}
     else if(w.crit>0&&Math.random()<w.crit){dmg=dmg+(w.critDmg-w.atk);tag='크리티컬!';c='#ffbe28';}
@@ -1217,6 +1222,8 @@ function hitEnemy(e,base,cx,cy){
 function doAttack(){
   const w=P.weapon;
   if(w&&w.skill==='ak'){shootAK();return;}
+  if(w&&w.skill==='potgun'){potShoot();return;}
+  if(w&&w.skill==='bat'){batSwing();return;}
   g.attackCd=(w&&w.atkCd)||.45;g.swingT=.18;g.lastCombat=g.clock;
   if(w&&w.skill==='scorpion'){   // 찌르기: 앞으로 좁고 길게
     g.swingT=0;g.thrustT=.22;const cx=Math.cos(g.aim),cy=Math.sin(g.aim),rg=w.reach;
@@ -1257,6 +1264,8 @@ function nearestTo(x,y){let best=null,bd=1e9;for(const e of g.enemies){const d=M
 function useWeaponR(){
   if((g.mode!=='STAGE'&&g.mode!=='VILLAGE')||g.pStun>0)return;
   const sk=wSkill();if(!sk||sk==='caduceus')return;
+  if(sk==='potgun'){potSwitch();return;}
+  if(sk==='bat'){useBatR();return;}
   if(sk==='undead'){summonSpecial();return;}
   if(sk==='scorpion'){useScorpionR();return;}
   if(sk==='mech'){useMechR();return;}
@@ -1289,7 +1298,7 @@ function useWeaponR(){
   g.lastCombat=g.clock;
 }
 
-const WP_RN={dusk:'종말의 일격',undead:'특수 영혼 발동',scorpion:'독침 발사',mech:'힐링패드'};
+const WP_RN={dusk:'종말의 일격',undead:'특수 영혼 발동',scorpion:'독침 발사',mech:'힐링패드',potgun:'포션 교체',bat:'차징 즉시 완료'};
 const takenMul=e=>(e.mark?1.15:1)*(e.frozen>0?1.25:1)*(e.broken?1.25:1)*(e.venomT>0?1.25:1);
 const healP=n=>{n=Math.round(n);if(n>0&&P.hp<maxHp()){const h=Math.min(n,maxHp()-P.hp);P.hp+=h;ftext(g.px,g.py-58,'+'+h,'#78ff9a',14);}if(g.ally&&n>0)g.ally.hp=Math.min(g.ally.maxHp,g.ally.hp+Math.round(g.ally.maxHp*.1));};
 const addFx=o=>{(g.fx=g.fx||[]).push(o);};
@@ -1516,7 +1525,7 @@ function drawFx(){
     else{ctx.globalAlpha=a*.5;ctx.strokeStyle=f.c;ctx.lineWidth=10;ctx.beginPath();ctx.arc(f.x,f.y,f.r*(1-a*.5),0,Math.PI*2);ctx.stroke();ctx.globalAlpha=1;}}
 }
 function wpHudTxt(wsk){
-  let t='';if(g.shield>0)t+='보호막 '+Math.round(g.shield)+'   ';if(P.armor&&P.armor.skill==='yejian')t+=g.yj>0?'[F] 예지안 '+Math.ceil(g.yj)+'s   ':g.yjHeat>0?'예지안 과열 '+Math.ceil(g.yjHeat)+'s   ':'[F] 예지안 준비   ';if(wsk==='mech')t+='[E] 포탑 '+g.structs.filter(s=>s.kind==='turret').length+'/3 '+cdTxt(g.cdE)+'   [R] 패드 '+cdTxt(g.cdR)+'   [F] 강화 ⚙'+(g.gears||0)+'/5   ';if(wsk==='scorpion')t+='[E] 휘두르기 '+cdTxt(g.cdE)+'   [R] 독침 '+g.scN+'/2'+(g.scN<2?' ('+Math.ceil(g.scT)+'s)':'')+'   ';if(wsk==='undead')t+='[E] 일반영혼 '+g.souls.length+' '+cdTxt(g.cdE)+'   특수영혼 '+g.ss.length+'   아군 '+g.allies.length+'   ';
+  let t=extHud(wsk);if(g.shield>0)t+='보호막 '+Math.round(g.shield)+'   ';if(P.armor&&P.armor.skill==='yejian')t+=g.yj>0?'[F] 예지안 '+Math.ceil(g.yj)+'s   ':g.yjHeat>0?'예지안 과열 '+Math.ceil(g.yjHeat)+'s   ':'[F] 예지안 준비   ';if(wsk==='mech')t+='[E] 포탑 '+g.structs.filter(s=>s.kind==='turret').length+'/3 '+cdTxt(g.cdE)+'   [R] 패드 '+cdTxt(g.cdR)+'   [F] 강화 ⚙'+(g.gears||0)+'/5   ';if(wsk==='scorpion')t+='[E] 휘두르기 '+cdTxt(g.cdE)+'   [R] 독침 '+g.scN+'/2'+(g.scN<2?' ('+Math.ceil(g.scT)+'s)':'')+'   ';if(wsk==='undead')t+='[E] 일반영혼 '+g.souls.length+' '+cdTxt(g.cdE)+'   특수영혼 '+g.ss.length+'   아군 '+g.allies.length+'   ';
   return t;
 }
 // ---- 철퇴: 공격키를 누르고 있으면 최대 7초 차징 → 떼면 가장 가까운 적에게 던짐
@@ -1578,6 +1587,7 @@ function useWeaponE(){
     g.cdE=5;g.lastCombat=g.clock;cadSwapNow();return;}
   if(wSkill()==='scorpion'){useScorpionE();return;}
   if(wSkill()==='mech'){useMechE();return;}
+  if(wSkill()==='bat'){useBatE();return;}
   if(wSkill()!=='farmer')return;
   if((g.mode!=='STAGE'&&g.mode!=='VILLAGE')||g.pStun>0||wSkill()!=='farmer')return;
   if(g.cdE>0){ftext(g.px,g.py-50,'E 쿨타임 '+Math.ceil(g.cdE)+'s','#ccc',14);return;}
@@ -1661,6 +1671,7 @@ function enemyStep(e,dt){
     if(e.q){e.stun=0;e.kx=0;e.ky=0;}
     e.x+=e.kx*dt;e.y+=e.ky*dt;const dc=Math.min(1,10*dt);e.kx-=e.kx*dc;e.ky-=e.ky*dc;
     if(!e.dummy&&!(e.stun>0)){
+      if(g.invT>0&&!g.tgtAlly&&!g.tgtGuest&&!e.q)return;   // 투명망토: 투명한 동안 적은 나를 감지하지 못한다
       const dx=g.px-e.x,dy=g.py-e.y,d=Math.max(.001,Math.hypot(dx,dy));let sp=e.speed*(e.slow>0?(e.slowF||.55):1);
       if(e.skill){
         if(e.skill==='rage'&&!e.raged&&e.hp<e.maxHp*.5){e.raged=true;e.speed*=1.5;e.dmg=Math.floor(e.dmg*1.4);e.shirt='#e02020';ftext(e.x,e.y-90,'광폭화!','#ff4040',24);}
@@ -1699,7 +1710,7 @@ function enemyStep(e,dt){
         if(e.dashCd<=0){e.dashCd=7+rnd(6);if(Math.random()<.6&&d>140&&d<480){e.dashT=.4;ftext(e.x,e.y-60,'돌진!','#ffb040',16);}}
         if(e.dashT>0){e.dashT-=dt;sp=e.speed*3.6;}
       }
-      if(d>e.r+PR-4+(e.reach||0)){e.x+=dx/d*sp*dt;e.y+=dy/d*sp*dt;}
+      if(d>e.r+PRf()-4+(e.reach||0)){e.x+=dx/d*sp*dt;e.y+=dy/d*sp*dt;}
       else if(e.atkCd<=0&&g.invuln<=0){
         if(e.q){startCutscene(e);return;}
         hurtPlayer((e.dashT>0&&!e.boss?Math.floor(e.dmg*1.4):e.dmg)*(e.weakT>0?.7:1));e.atkAnim=.25;
@@ -1787,7 +1798,7 @@ function updateGame(dt){
   if(g.yj>0){g.yj-=dt;if(g.yj<=0){g.yj=0;g.yjHeat=20;ftext(g.px,g.py-70,'예지안 과열!','#ff9a50',22);}}else if(g.yjHeat>0)g.yjHeat-=dt;
   if(g.mode==='CUT')return;
   updateEps(dt);
-  updateAllies(dt);updateStructs(dt);wpUpdate(dt);
+  updateAllies(dt);updateStructs(dt);wpUpdate(dt);potUpdate(dt);
   updatePassives(dt);
   if(P.wheelWeapon){
     g.subCd-=dt;
@@ -1806,9 +1817,11 @@ function updateGame(dt){
         if(pr.x<B.x0||pr.x>B.x1){pr.vx*=-1;pr.x=clamp(pr.x,B.x0,B.x1);}
         if(pr.y<B.y0||pr.y>B.y1){pr.vy*=-1;pr.y=clamp(pr.y,B.y0,B.y1);}
       }
+      if(pr.pot){if(potCollide(pr))return false;continue;}
       if(pr.pierce){for(const e of g.enemies.slice())if(!pr.hit.has(e)&&Math.hypot(e.x-pr.x,e.y-pr.y)<e.r+(pr.r||8)){pr.hit.add(e);projHit(pr,e);}continue;}
       for(const e of g.enemies.slice())if(Math.hypot(e.x-pr.x,e.y-pr.y)<e.r+(pr.r||8)){projHit(pr,e);return false;}
     }
+    if(pr.pot&&pr.life<=0){potBreak(pr,null,null);return false;}
     return pr.life>0;
   });
   // 자동 회복: 3초간 공격/피격이 없으면 0.7초마다 HP +1
@@ -2027,8 +2040,17 @@ function maceSprite(x,y,r,rot){   // 철퇴 머리: 쇠공 + 가시
   circ(x,y,r,'#5a5a66');circ(x-r*.25,y-r*.25,r*.4,'#8a8a96');
 }
 function drawPlayerSprite(){
+  ctx.save();if(g.invT>0)ctx.globalAlpha=.33;
+  drawPlayerSprite0();drawHeld();
+  ctx.restore();
+  if(g.invT>0)txt('투명 '+Math.ceil(g.invT)+'s',g.px,g.py-76,13,'#bfe8ff',true,'center');
+  if(g.spdT>0)txt('⚡속도 UP',g.px,g.py-92,12,'#7fd8ff',true,'center');
+  if(g.fat)txt('🍔',g.px+30,g.py-50,16,'#fff',false,'center');
+  if(wSkill()==='bat'&&(g.bc||0)>0){const f=clamp(g.bc/BAT_MAX,0,1);ctx.fillStyle='rgba(0,0,0,.6)';ctx.fillRect(g.px-32,g.py-64,64,8);ctx.fillStyle=f>=1?'#ff5030':'hsl('+(50-f*40)+',95%,55%)';ctx.fillRect(g.px-31,g.py-63,62*f,6);txt(f>=1?'풀차징!':g.bc.toFixed(1)+'s',g.px,g.py-68,11,'#fff',true,'center');}
+}
+function drawPlayerSprite0(){
   if(g.invuln>0&&(Math.floor(g.invuln*20)%2===0))return;
-  wheelchairMan(g.px,g.py+30,.62,P.wheelLevel,g.wheelRot,g.mx>=g.px,!!P.wheelWeapon,!!P.devCode,P.ccEq);
+  wheelchairMan(g.px,g.py+30,.62*(g.fat?1.45:1),P.wheelLevel,g.wheelRot,g.mx>=g.px,!!P.wheelWeapon,!!P.devCode,P.ccEq);
   const wk=P.weapon,sk=wk&&wk.skill;
   if(sk==='ak'){ // AK47: 항상 조준 방향으로 총을 든다
     const ca=Math.cos(g.aim),sa=Math.sin(g.aim),gx=g.px+ca*14,gy=g.py-6+sa*14;
@@ -2097,7 +2119,7 @@ function drawEnemy(e){
   if(e.bat){ctx.save();if(e.boss||e.mid){const k=e.boss?1.7:1.4;ctx.translate(e.x,e.y+6);ctx.scale(k,k);ctx.translate(-e.x,-e.y-6+14);}const hx=e.x+(right?14:-14),sw=e.atkAnim>0?1:0;ln(hx,e.y+6,hx+(right?1:-1)*(sw?30:12),e.y+(sw?10:-26),7,'#b88a50');ln(hx,e.y+6,hx+(right?1:-1)*(sw?16:6),e.y+(sw?4:-12),9,'#8a5f30');ctx.restore();}
   if(e.boss||e.dummy||e.ilJin||e.bat||e.sp)txt(e.name,e.x,e.boss?e.y-106:e.y-62,13,e.boss?'#ffb4ff':(e.ilJin||e.bat||e.sp)?'#ff9090':'#ccc',true,'center');
   if(e.stun>0)txt('STUN '+Math.ceil(e.stun),e.x,e.boss?e.y-122:e.y-76,13,'#8cf',true,'center');
-  if(e.burn)txt('화염',e.x,e.boss?e.y-138:e.y-90,13,'#ff8030',true,'center');
+  if(e.burn||e.pb)txt('화염',e.x,e.boss?e.y-138:e.y-90,13,'#ff8030',true,'center');
   {const st=[];if(e.vuln){for(const k in e.vuln)if(e.vuln[k]>0)st.push(CAD_ATTR[k]+'취약');}if(e.bleed)st.push('출혈');if(e.pois)st.push('독 x'+e.pois.st);if(e.disarm>0)st.push('무력');if(e.slow>0)st.push('둔화');if(e.weakT>0)st.push('약화');if(st.length)txt(st.join(' '),e.x,e.boss?e.y-152:e.y-104,12,'#ffd080',true,'center');}
 }
 function drawBossWeapon(e,right){
@@ -3099,7 +3121,7 @@ function drawGame(){
     for(const e of sorted)if(e.y>g.py)drawEnemy(e);
     drawAlly();drawAllies();drawStructs();
     if(g.yj>0&&!g.spec){const pu=.5+.5*Math.sin(g.clock*12);ctx.strokeStyle='rgba(120,220,255,'+(.5+.4*pu)+')';ctx.lineWidth=4;ctx.beginPath();ctx.arc(g.px,g.py,34+pu*4,0,Math.PI*2);ctx.stroke();ctx.fillStyle='rgba(120,220,255,.12)';ctx.fill();}
-    drawEps();drawFx();
+    drawPotZones();drawEps();drawFx();
     if(g.alt==='inf'&&g.inf&&g.inf.co)drawPartners();
     if(isPvp())drawPvFx();
     if(g.spec&&g.mode==='STAGE'){ctx.fillStyle='rgba(0,0,0,.45)';ctx.fillRect(W/2-170,H-70,340,36);txt('👁 관전 중 — '+(aliveMates().map(m=>m.n).join(', '))+' 님이 버티는 중',W/2,H-46,17,'#9fe8ff',true,'center');}
@@ -3110,6 +3132,7 @@ function drawGame(){
     else if(pr.needle){ln(pr.x-pr.vx*.035,pr.y-pr.vy*.035,pr.x,pr.y,4,'#7bdc5a');circ(pr.x,pr.y,4,'#d8ffc0');}
     else if(pr.sniper)ln(pr.x-pr.vx*.05,pr.y-pr.vy*.05,pr.x,pr.y,5,'#ff4040');
     else if(pr.mace){pr.rot+=.4;maceSprite(pr.x,pr.y,pr.r,pr.rot);}
+    else if(pr.pot){pr.rot=(pr.rot||0)+.35;potSprite(pr.x,pr.y,pr.r,pr.c,pr.rot);}
     else if(pr.bullet||pr.kb)ln(pr.x-pr.vx*.012,pr.y-pr.vy*.012,pr.x,pr.y,4,pr.c);
     else if(pr.stone){circ(pr.x,pr.y,pr.r,pr.debris?'#8a6a48':'#a0a0a0');circ(pr.x-3,pr.y-3,pr.r*.4,pr.debris?'#c8a070':'#d0d0d0');}
     else{circ(pr.x,pr.y,7,pr.c);circ(pr.x,pr.y,3,'#fff');}
@@ -3476,6 +3499,10 @@ const ODD_ITEMS={
   rdreset:{n:'레이드 쿨타임 초기화',price:10000,d:'레이드 건물에서 사용 — 클리어 후 쿨타임을 바로 없앤다'},
   gunarmor:{n:'AI 아들 종현이',price:300000,d:'[전설 방어구] 인벤토리에서 방어구로 장착 · 방어력 5 · 장착하면 매 스테이지 <b>체력 10000의 AI 종현이</b>가 함께 싸운다 (2초마다 가장 가까운 적에게 사격, 명중 500)'},
   luck20:{n:'행운포션 20개',price:20000,d:'행운포션 ×20 (최대 보유 50개)'},
+  potgun:{n:'포션발사기',price:900000,d:'[전설 무기] 평타(1초): 선택한 포션을 발사 · <b>R키</b>로 포션 교체 — 불포션(적 피해+2초 불 구역·화상) / 회복포션(아군에게, 구역 안 아군 0.5초마다 체력 10%) / 속도포션(아군 +20% 2초, 적 -30% 느림) / 방어포션(아군에게 보호막 300) · 오토에임(모바일 또는 G키) 시 아군/적 자동 조준, 속도포션은 Q로 대상 전환'},
+  cheese:{n:"치즈버거",price:200000,d:'<b>6키</b>로 사용 — 체력 50% 회복, 하지만 살이 쪄서 현재 스테이지 동안 <b>피격 판정이 2배</b>'},
+  cloak:{n:'투명망토',price:400000,d:'[전설 방어구] 방어력 2 · 적을 공격하면 0.5% 확률로 <b>10초간 투명</b> — 투명한 동안 적이 나를 감지하지 못한다 (모든 모드)'},
+  bat:{n:'쌈뽕 빠따',price:700000,d:'[전설 무기] 평타 딜레이 1초 · 가만히 있으면 최대 3초 차징, 가득 찬 상태로 때리면 <b>2배 피해 + 엄청난 넉백</b> · <b>E 연격</b>: 3연타 각 250 피해(마지막 강한 넉백, 쿨 20초) · <b>R</b>: 차징 즉시 완료(쿨 20초)'},
   ore:{n:'광물 선택권 (100개)',price:500000,d:'원하는 광물 1종을 <b>100개</b> 고른다 (구매 후 이 화면에서 선택)'}
 };
 function shWatch(on){NET.shOn=!!on;try{if(NET.on&&NET.ws&&NET.ws.readyState===1)NET.ws.send(JSON.stringify({t:'sh',on:on?1:0}));}catch(e){}}
@@ -3483,6 +3510,9 @@ function oddBlock(id){
   if(id==='woo'||id==='woo2'||id==='miser')return (P.titles||[]).includes(id)?'보유 중':null;
   if(id==='gamble')return owns('도박의 검')?'보유 중':null;
   if(id==='gunarmor')return owns('AI 아들 종현이')?'보유 중':null;
+  if(id==='potgun')return owns('포션발사기')?'보유 중':null;
+  if(id==='cloak')return owns('투명망토')?'보유 중':null;
+  if(id==='bat')return owns('쌈뽕 빠따')?'보유 중':null;
   if(id==='luck20')return P.potions[1]>=LUCK_MAX?'가득 참':null;
   return null;
 }
@@ -3502,6 +3532,10 @@ function oddGrant(id){
   else if(id==='miser'){P.cf=P.cf||{};P.cf.miser=1;checkTitles();}
   else if(id==='rdreset')P.rdReset=(P.rdReset|0)+1;
   else if(id==='gunarmor')P.bag.push(mk('AI 아들 종현이','ARMOR','LEGEND',3000,{def:5,pet:true,desc:'장착하면 매 스테이지 체력 10000의 AI 종현이가 함께 싸운다 (2초마다 사격, 명중 500)'}));
+  else if(id==='potgun')P.bag.push(mk('포션발사기','WEAPON','LEGEND',1300,{atk:8,skill:'potgun',atkCd:1,desc:'평타(1초): 포션 발사 | R키: 포션 교체 (불 / 회복 / 속도 / 방어) | 오토에임(모바일 · G키)이면 아군·적 자동 조준, 속도포션은 Q로 대상 전환'}));
+  else if(id==='cheese')P.cheese=(P.cheese|0)+1;
+  else if(id==='cloak')P.bag.push(mk('투명망토','ARMOR','LEGEND',1500,{def:2,skill:'cloak',desc:'적을 공격하면 0.5% 확률로 10초간 투명해진다 — 투명한 동안 적이 나를 감지하지 못한다 (모든 모드)'}));
+  else if(id==='bat')P.bag.push(mk('쌈뽕 빠따','WEAPON','LEGEND',1300,{atk:14,skill:'bat',atkCd:1,reach:100,desc:'평타 딜레이 1초 | 때리지 않으면 차징 게이지가 최대 3초까지 차고, 가득 차면 2배 피해 + 엄청난 넉백 (때리면 리셋) | E 연격: 3연타 각 250 피해, 마지막은 강한 넉백 (쿨 20초) | R: 차징 즉시 완료 (쿨 20초)'}));
   else if(id==='luck20')P.potions[1]=Math.min(LUCK_MAX,(P.potions[1]|0)+20);
   else if(id==='ore')P.orePick=(P.orePick|0)+1;
 }
@@ -3526,7 +3560,7 @@ function buildOdd(b){
     const own=oddBlock(id),can=st>0&&!own&&P.coins>=d.price&&!NET.sPend;
     b.appendChild(rowEl('<b>'+d.n+'</b> &nbsp; <span style="color:#ffd24a">'+d.price.toLocaleString()+'코인</span> &nbsp; '+(st>0?'<span style="color:#7aff9a">재고 '+st+'</span>':'<span style="color:#ff8080">품절</span>')+(own?' <span style="color:#ffd24a">('+own+')</span>':'')+'<br><span style="color:#9fb4d8">'+d.d+'</span>',st<=0?'품절':own?own:'구매',can,()=>oddBuy(id)));
   });
-  b.appendChild(line('내 코인 <b style="color:#ffd24a">'+P.coins.toLocaleString()+'</b> &nbsp; 부활권 ×'+(P.revive|0)+' &nbsp; 이상한 물약 ×'+(P.strange|0)));
+  b.appendChild(line('내 코인 <b style="color:#ffd24a">'+P.coins.toLocaleString()+'</b> &nbsp; 부활권 ×'+(P.revive|0)+' &nbsp; 이상한 물약 ×'+(P.strange|0)+' &nbsp; 치즈버거 ×'+(P.cheese|0)));
   if(NET.sMsg)b.appendChild(line('<span style="color:#ffd0a0">'+NET.sMsg+'</span>'));
   if(P.orePick>0){
     b.appendChild(sec('⛏ 광물 선택권 ×'+P.orePick+' — 원하는 광물 100개를 고르세요'));
@@ -3536,6 +3570,169 @@ function buildOdd(b){
       b.appendChild(bx);
     });
   }
+}
+
+
+// ============================================================ 기이한 상점 신규: 포션발사기 · 쌈뽕 빠따 · 투명망토 · 치즈버거
+const POTS=[{id:'fire',n:'불포션',c:'#ff7a30'},{id:'heal',n:'회복포션',c:'#5aef88'},{id:'spd',n:'속도포션',c:'#5ac8ff'},{id:'def',n:'방어포션',c:'#b58cff'}];
+const potKind=()=>POTS[((g.potI|0)%4+4)%4];
+const autoOn=()=>!!(MOB.on||g.paOn);   // 오토에임: 모바일(자동 조준)이거나 PC에서 G키로 켠 경우
+function potToggleAuto(){if(wSkill()!=='potgun'||MOB.on)return;g.paOn=!g.paOn;ftext(g.px,g.py-70,'오토에임 '+(g.paOn?'ON':'OFF'),'#9fe8ff',18);}
+function potToggleTgt(){g.spdTgt=g.spdTgt==='enemy'?'ally':'enemy';ftext(g.px,g.py-70,'속도포션 대상: '+(g.spdTgt==='enemy'?'적':'아군'),'#7fd8ff',18);}
+function potSwitch(){g.potI=((g.potI|0)+1)%4;const k=potKind();ftext(g.px,g.py-70,'포션 교체: '+k.n,k.c,20);}
+function extHud(wsk){
+  let t='';
+  if(wsk==='potgun'){const k=potKind();t+='포션: '+k.n+' ('+(((g.potI|0)%4)+1)+'/4)   '+(autoOn()?'오토에임 ON'+(k.id==='spd'?' [Q] 속도포션 대상: '+(g.spdTgt==='enemy'?'적':'아군'):'')+'   ':'[G] 오토에임 OFF   ');}
+  else if(wsk==='bat')t+='[Space] 차징 '+(g.bc||0).toFixed(1)+'/'+BAT_MAX+'s   [E] 연격 '+cdTxt(g.cdE)+'   ';
+  return t;
+}
+function potAllyList(){   // 포션을 맞출 수 있는 아군: 팀원 + AI 아군 (결투에서는 없음)
+  const r=[];if(isPvp())return r;
+  if(g.inf&&g.inf.co)for(const m of aliveMates())r.push({x:m.x,y:m.y,r:PR,mate:m});
+  if(g.allies)for(const a of g.allies)if(a.hp>0)r.push({x:a.x,y:a.y,r:a.r||16,ai:a});
+  if(g.ally&&g.ally.hp>0)r.push({x:g.ally.x,y:g.ally.y,r:16,ai:g.ally});
+  return r;
+}
+function nearestPt(list){let b=null,bd=1e9;for(const o of list){const d=Math.hypot(o.x-g.px,o.y-g.py);if(d<bd){bd=d;b=o;}}return b;}
+function potSelf(id){   // 팀원이 없을 때 오토에임: 내 발밑에 바로 효과 (자힐 가능)
+  if(id==='heal')g.pz.push({x:g.px,y:g.py,r:95,t:3,t0:3,acc:0,heal:true});
+  else if(id==='def'){g.shield=Math.max(g.shield||0,300);ftext(g.px,g.py-70,'보호막 300','#b58cff',18);}
+  else if(id==='spd'){g.spdT=2;ftext(g.px,g.py-70,'속도 UP 2초','#7fd8ff',18);}
+}
+function potShoot(){
+  const k=potKind();g.attackCd=1;g.swingT=0;g.lastCombat=g.clock;g.pz=g.pz||[];
+  let a=g.aim;
+  if(autoOn()){
+    const en=nearestPt(g.enemies.filter(e=>!e.q&&e.hp>0&&!e.dummy)),al=nearestPt(potAllyList());
+    let t=null;
+    if(k.id==='fire')t=en;
+    else if(k.id==='spd')t=g.spdTgt==='enemy'?(en||al):(al||null);
+    else t=al;
+    if(t)a=Math.atan2(t.y-g.py,t.x-g.px);
+    else if(k.id!=='fire'&&!(k.id==='spd'&&g.spdTgt==='enemy')){potSelf(k.id);return;}   // 쏠 팀원이 없다 → 나에게
+  }
+  const ca=Math.cos(a),sa=Math.sin(a);
+  g.projs.push({x:g.px+ca*26,y:g.py-8+sa*26,vx:ca*640,vy:sa*640,life:1.5,r:20,c:k.c,pot:k.id,potE:k.id==='fire'||k.id==='spd',potA:k.id!=='fire',dmg:k.id==='fire'?Math.round(pAtk()*2*(g.demonOn?2:1)):0,rot:0});
+}
+function potCollide(pr){
+  if(pr.potE)for(const e of g.enemies.slice()){if(e.q||e.hp<=0)continue;if(Math.hypot(e.x-pr.x,e.y-pr.y)<e.r+pr.r){potBreak(pr,e,null);return true;}}
+  if(pr.potA)for(const a of potAllyList()){if(Math.hypot(a.x-pr.x,a.y-pr.y)<a.r+pr.r){potBreak(pr,null,a);return true;}}
+  return false;
+}
+function potBreak(pr,e,a){
+  const id=pr.pot,sp=Math.hypot(pr.vx,pr.vy)||1,cx=pr.vx/sp,cy=pr.vy/sp;
+  g.pz=g.pz||[];
+  for(let i=0;i<7;i++){const an=i*Math.PI*2/7;addFx({k:'l',x1:pr.x,y1:pr.y,x2:pr.x+Math.cos(an)*26,y2:pr.y+Math.sin(an)*26,c:pr.c,w:3,t:.25});}
+  if(id==='fire'){
+    if(e){hitEnemy(e,pr.dmg,cx,cy);igniteE(e,Math.max(2,Math.floor(pAtk()*.5)));}
+    g.pz.push({x:pr.x,y:pr.y,r:95,t:2,t0:2,acc:0,fire:true,dmg:Math.max(2,Math.floor(pAtk()*.5))});
+  }else if(id==='heal'){
+    g.pz.push({x:pr.x,y:pr.y,r:95,t:3,t0:3,acc:0,heal:true});
+  }else if(id==='spd'){
+    if(e){e.slow=Math.max(e.slow||0,2);e.slowF=.7;ftext(e.x,e.y-76,'느림 -30%','#80c0ff',16);if(g.guest)coSend({k:'sl',id:e.id,t:2,f:.7},0);}
+    else if(a){if(a.mate)coSend({k:'pf',t:'s'},a.mate.i);ftext(a.x,a.y-70,'속도 UP','#7fd8ff',16);}
+    else ftext(pr.x,pr.y-20,'빗나감','#ccc',13);
+  }else if(id==='def'){
+    if(a){if(a.mate)coSend({k:'pf',t:'d'},a.mate.i);else if(a.ai)a.ai.hp=Math.min(a.ai.maxHp,a.ai.hp+300);ftext(a.x,a.y-70,'보호막 300','#b58cff',16);}
+    else ftext(pr.x,pr.y-20,'빗나감','#ccc',13);
+  }
+}
+function igniteE(e,dmg){if(!e.pb)ftext(e.x,e.y-76,'화상!','#ff8030',16);e.pb={t:1,acc:e.pb?e.pb.acc:0,dmg};}
+function potRecv(d){   // 팀원이 쏜 포션 효과를 받는다
+  if(g.spec)return;
+  if(d.t==='h'){const h=Math.min(Math.round(maxHp()*.1),maxHp()-P.hp);if(h>0){P.hp+=h;ftext(g.px,g.py-58,'+'+h,'#78ff9a',14);}}
+  else if(d.t==='s'){g.spdT=2;ftext(g.px,g.py-70,'속도 UP 2초','#7fd8ff',16);}
+  else if(d.t==='d'){g.shield=Math.max(g.shield||0,300);ftext(g.px,g.py-70,'보호막 300','#b58cff',16);}
+}
+function potUpdate(dt){
+  if(g.invT>0){g.invT-=dt;if(g.invT<=0){g.invT=0;ftext(g.px,g.py-70,'투명 해제','#ccc',16);}}
+  if(g.spdT>0)g.spdT-=dt;
+  if(wSkill()==='bat'&&!g.spec)g.bc=Math.min(BAT_MAX,(g.bc||0)+dt);else if(wSkill()!=='bat')g.bc=0;
+  if(g.bcb){
+    if(g.spec||g.pStun>0)g.bcb=null;
+    else{g.bcb.t-=dt;if(g.bcb.t<=0){g.bcb.t=.3;const n=++g.bcb.n,last=n>=3;batCombo(n,last);if(last)g.bcb=null;}}
+  }
+  for(const e of g.enemies.slice()){
+    if(e.pb){e.pb.t-=dt;e.pb.acc+=dt;while(e.pb.acc>=.5&&e.hp>0){e.pb.acc-=.5;damage(e,e.pb.dmg,null,'#ff8030');}if(e.hp<=0||e.pb.t<=0)e.pb=null;}
+  }
+  if(!g.pz||!g.pz.length)return;
+  for(const z of g.pz.slice()){
+    z.t-=dt;z.acc+=dt;
+    if(z.fire){for(const e of g.enemies)if(!e.q&&e.hp>0&&Math.hypot(e.x-z.x,e.y-z.y)<z.r+e.r*.5){if(!e.pb)igniteE(e,z.dmg);else{e.pb.t=Math.max(e.pb.t,1);e.pb.dmg=z.dmg;}}}
+    else if(z.heal){
+      while(z.acc>=.5){z.acc-=.5;
+        if(!g.spec&&Math.hypot(g.px-z.x,g.py-z.y)<z.r&&P.hp<maxHp()){const h=Math.min(Math.round(maxHp()*.1),maxHp()-P.hp);P.hp+=h;ftext(g.px,g.py-58,'+'+h,'#78ff9a',14);}
+        for(const a of potAllyList()){if(Math.hypot(a.x-z.x,a.y-z.y)>=z.r)continue;
+          if(a.mate)coSend({k:'pf',t:'h'},a.mate.i);else if(a.ai){a.ai.hp=Math.min(a.ai.maxHp,a.ai.hp+Math.round(a.ai.maxHp*.1));ftext(a.x,a.y-60,'+10%','#78ff9a',13);}}
+      }
+    }
+    if(z.t<=0)g.pz.splice(g.pz.indexOf(z),1);
+  }
+}
+function potSprite(x,y,r,c,rot){ctx.save();ctx.translate(x,y);ctx.rotate(rot);circ(0,3,r*.72,c);rrect(-r*.26,-r*.98,r*.52,r*.62,2,'#d6deee');circ(-r*.22,0,r*.2,'rgba(255,255,255,.6)');ctx.restore();}
+function drawPotZones(){
+  for(const z of g.pz||[]){
+    const k=clamp(z.t/z.t0,0,1),pu=.5+.5*Math.sin(g.clock*10);
+    ctx.save();ctx.globalAlpha=.18+.2*k;ctx.fillStyle=z.heal?'#40e070':'#ff6a20';ctx.beginPath();ctx.arc(z.x,z.y,z.r,0,Math.PI*2);ctx.fill();
+    ctx.globalAlpha=.75;ctx.strokeStyle=z.heal?'#9affb8':'#ffb060';ctx.lineWidth=3;ctx.beginPath();ctx.arc(z.x,z.y,z.r*(.93+.07*pu),0,Math.PI*2);ctx.stroke();
+    ctx.globalAlpha=.8;for(let i=0;i<6;i++){const a=g.clock*2.2+i*1.05,rr=z.r*.62*(.35+((i*.31+g.clock*.8)%1)*.65),fx=z.x+Math.cos(a+i)*rr,fy=z.y+Math.sin(a+i)*rr*.7;
+      if(z.heal){ln(fx-4,fy,fx+4,fy,3,'#d8ffe4');ln(fx,fy-4,fx,fy+4,3,'#d8ffe4');}else circ(fx,fy-(g.clock*40+i*13)%18,4+(i%3),i%2?'#ffd060':'#ff7a30');}
+    ctx.restore();
+  }
+}
+function drawHeld(){   // 포션발사기 / 빠따를 든 모습 (공격 모션이 아닐 때)
+  const sk=wSkill();if(!sk||g.spec)return;
+  const ca=Math.cos(g.aim),sa=Math.sin(g.aim);
+  if(sk==='potgun'){const k=potKind(),gx=g.px+ca*12,gy=g.py-6+sa*12;ln(gx,gy,gx+ca*34,gy+sa*34,9,'#4a4a58');ln(gx+ca*8,gy+sa*8,gx+ca*28,gy+sa*28,5,'#8a8a9c');circ(gx+ca*36,gy+sa*36,8,k.c);circ(gx+ca*36-2,gy+sa*36-2,3,'rgba(255,255,255,.7)');}
+  else if(sk==='bat'&&!(g.swingT>0)){const f=(g.bc||0)>=BAT_MAX,gx=g.px+ca*10,gy=g.py-8+sa*10;ln(gx,gy,gx+ca*46,gy+sa*46,8,f?'#ffb040':'#b07a3a');ln(gx+ca*30,gy+sa*30,gx+ca*46,gy+sa*46,10,f?'#ffd070':'#8a5a2a');if(f)circ(gx+ca*46,gy+sa*46,12,'rgba(255,160,40,.35)');}
+}
+// ---- 쌈뽕 빠따: 평타(1초 딜레이) · 차징 3초 풀차징이면 2배 피해 + 엄청난 넉백 · E 연격 · R 즉시 풀차징
+const BAT_MAX=3;
+function batSwing(){
+  const w=P.weapon,full=(g.bc||0)>=BAT_MAX-1e-6;
+  g.attackCd=1;g.swingT=.18;g.lastCombat=g.clock;
+  const rg=(w&&w.reach)||100,cx=Math.cos(g.aim),cy=Math.sin(g.aim);
+  for(const e of g.enemies.slice()){
+    const ex=e.x-g.px,ey=e.y-g.py,d=Math.hypot(ex,ey);if(d>rg+e.r)continue;
+    const dot=d<1?1:(ex*cx+ey*cy)/d;if(d>40&&dot<.25)continue;
+    hitEnemy(e,pAtk()*(full?2:1),cx,cy);
+    if(full&&e.hp>0){const m=e.boss?.35:1;e.kx+=cx*2600*m;e.ky+=cy*2600*m;}
+  }
+  if(full)ftext(g.px,g.py-70,'풀차징 강타!!','#ffb040',24);
+  g.bc=0;
+}
+function useBatE(){
+  if((g.mode!=='STAGE'&&g.mode!=='VILLAGE')||g.pStun>0||g.spec)return;
+  if(g.cdE>0){ftext(g.px,g.py-50,'E 쿨타임 '+Math.ceil(g.cdE)+'s','#ccc',14);return;}
+  g.cdE=20;g.lastCombat=g.clock;g.bcb={n:0,t:0};ftext(g.px,g.py-70,'연격 빠따!','#ffd070',22);
+}
+function batCombo(n,last){
+  const w=P.weapon,rg=((w&&w.reach)||100)+10,cx=Math.cos(g.aim),cy=Math.sin(g.aim),m=g.demonOn?2:1;
+  g.swingT=.18;g.lastCombat=g.clock;let hit=false;
+  for(const e of g.enemies.slice()){
+    const ex=e.x-g.px,ey=e.y-g.py,d=Math.hypot(ex,ey);if(d>rg+e.r)continue;
+    const dot=d<1?1:(ex*cx+ey*cy)/d;if(d>40&&dot<.25)continue;
+    hit=true;damage(e,250*m,last?'연격 마무리!':'연격 '+n,'#ffd070');
+    if(e.hp>0){const kb=(last?2400:260)*(e.boss?.35:1);e.kx+=cx*kb;e.ky+=cy*kb;}
+  }
+  if(hit)cloakRoll();
+}
+function useBatR(){
+  if(g.cdR>0){ftext(g.px,g.py-50,'R 쿨타임 '+Math.ceil(g.cdR)+'s','#ccc',14);return;}
+  g.cdR=20;g.bc=BAT_MAX;g.lastCombat=g.clock;ftext(g.px,g.py-70,'차징 게이지 가득!','#ffd070',20);
+}
+// ---- 투명망토: 적을 공격하면 0.5% 확률로 10초간 투명 (적이 감지하지 못한다)
+function cloakRoll(){
+  if(P&&P.armor&&P.armor.skill==='cloak'&&!(g.invT>0)&&!g.spec&&Math.random()<.005){g.invT=10;ftext(g.px,g.py-80,'투명화! (10초)','#bfe8ff',22);banner('🫥 투명망토 발동! 10초간 적이 나를 감지하지 못한다','#bfe8ff');}
+}
+// ---- 치즈버거(6키): 체력 50% 회복 · 대신 현재 스테이지 동안 피격 판정 2배
+function cheeseKey(){
+  if(g.mode!=='STAGE'&&g.mode!=='VILLAGE'&&g.mode!=='TUTORIAL')return;
+  if(g.spec)return;
+  if(!((P.cheese|0)>0)){ftext(g.px,g.py-50,'치즈버거 없음','#ccc',14);return;}
+  P.cheese--;
+  const h=Math.min(Math.round(maxHp()*.5),maxHp()-P.hp);P.hp+=h;g.fat=true;g.lastCombat=g.clock;
+  ftext(g.px,g.py-60,'🍔 치즈버거! HP +'+h+' (살이 쪘다… 판정 2배, 남은 '+P.cheese+'개)','#ffd070',17);
 }
 
 // ============================================================ 결투 (PvP 1:1)
@@ -4110,8 +4307,9 @@ addEventListener('keydown',e=>{
   }
   g.keys[e.code]=true;
   if(e.code==='KeyI'){if(!coMode())openInventory();}
-  else if(e.code==='Digit1')usePotionKey(0);else if(e.code==='Digit2')usePotionKey(1);else if(e.code==='Digit3')usePotionKey(2);else if(e.code==='Digit4')reviveKey();else if(e.code==='Digit5')strangeKey();
-  else if(e.code==='KeyQ')useQ();
+  else if(e.code==='Digit1')usePotionKey(0);else if(e.code==='Digit2')usePotionKey(1);else if(e.code==='Digit3')usePotionKey(2);else if(e.code==='Digit4')reviveKey();else if(e.code==='Digit5')strangeKey();else if(e.code==='Digit6')cheeseKey();
+  else if(e.code==='KeyQ'){if(wSkill()==='potgun'&&autoOn())potToggleTgt();else useQ();}
+  else if(e.code==='KeyG'){potToggleAuto();}
   else if(e.code==='KeyR'){if(hasRSkill())useWeaponR();else useR();}   // R: 무기 스킬 우선, 없으면 악마의 속삭임
   else if(e.code==='KeyT'){if(g.mode==='VILLAGE')openTeleport();}
   else if(e.code==='KeyL'){if(g.mode==='VILLAGE')openLeaderboard();}
@@ -4140,7 +4338,7 @@ const MOB={on:false,jx:0,jy:0,mag:0,vis:null};
   joy.addEventListener('pointercancel',jend);
   const key=code=>{dispatchEvent(new KeyboardEvent('keydown',{code}));dispatchEvent(new KeyboardEvent('keyup',{code}));};
   function tap(id,code){const b=$(id);b.addEventListener('pointerdown',e=>{e.preventDefault();b.classList.add('on');key(code);});['pointerup','pointercancel','pointerleave'].forEach(t=>b.addEventListener(t,()=>b.classList.remove('on')));}
-  tap('mE','KeyE');tap('mR','KeyR');tap('mF','KeyF');tap('mQ','KeyQ');tap('m1','Digit1');tap('m2','Digit2');tap('m3','Digit3');tap('m4','Digit4');tap('m5','Digit5');tap('mI','KeyI');tap('mP','KeyP');tap('mT','KeyT');
+  tap('mE','KeyE');tap('mR','KeyR');tap('mF','KeyF');tap('mQ','KeyQ');tap('m1','Digit1');tap('m2','Digit2');tap('m3','Digit3');tap('m4','Digit4');tap('m5','Digit5');tap('m6','Digit6');tap('mI','KeyI');tap('mP','KeyP');tap('mT','KeyT');
   const a=$('mAtk');
   a.addEventListener('pointerdown',e=>{e.preventDefault();a.classList.add('on');if(g.mode==='CLEAR'){key('Enter');return;}g.mouseDown=true;});
   ['pointerup','pointercancel','pointerleave'].forEach(t=>a.addEventListener(t,()=>{a.classList.remove('on');g.mouseDown=false;}));

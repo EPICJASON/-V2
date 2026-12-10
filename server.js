@@ -68,7 +68,7 @@ const RAID_COOL = +process.env.RAID_COOL_MS || 10 * 60e3;      // 클리어 후 
 const raidCd = new Map();                                      // 닉네임 -> 다시 입장 가능한 시각(ms)
 const cdLeft = (name, now) => Math.max(0, Math.ceil(((raidCd.get(name) || 0) - now) / 1000));
 // ---------- 기이한 상점: 한국 시간 정시마다 상품 3개가 바뀌고(모든 플레이어 동일), 재고(1~3)는 서버 전체가 공유
-const SHOP_IDS = ['revive', 'emerald', 'strange', 'woo', 'gamble', 'enh', 'legend', 'temu', 'woo2', 'mystery', 'enh3', 'miser', 'rdreset', 'gunarmor', 'luck20', 'ore'];
+const SHOP_IDS = ['revive', 'emerald', 'strange', 'woo', 'gamble', 'enh', 'legend', 'temu', 'woo2', 'mystery', 'enh3', 'miser', 'rdreset', 'gunarmor', 'luck20', 'ore', 'potgun', 'cheese', 'cloak', 'bat'];
 const shopCache = new Map();   // 시간(h) -> { it: [[id, 재고]] }
 const shopHour = now => Math.floor((now + 9 * 3600e3) / 3600e3);
 function shopRng(seed) { let a = (seed * 2654435761 + 0x9e3779b9) >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
