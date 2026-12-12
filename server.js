@@ -177,6 +177,7 @@ function parse(p) {
 
 const num = (v, lo, hi, d) => (typeof v === 'number' && isFinite(v)) ? Math.min(hi, Math.max(lo, v)) : d;
 const CC_IDS = ['red','orange','yellow','blue','purple','pink','lime','rb','yg','pkb','rainbow','bw','bkb','rkb','cycle'];
+for (let i = 1; i <= 20; i++) CC_IDS.push('g' + i);
 const ccStr = v => (CC_IDS.indexOf(v) >= 0 ? v : '');
 const str = (v, n) => String(v == null ? '' : v).replace(/[\u0000-\u001f<>]/g, '').slice(0, n);
 
