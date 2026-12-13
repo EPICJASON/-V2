@@ -122,6 +122,8 @@ function frMail(code, item) {   // 접속 중이면 바로, 아니면 우편함�
   mail.set(code, a); frDirty = true; return 0;
 }
 function frStat(o) { return o.room ? 1 : (queues[2].includes(o) || queues[4].includes(o) || queues.raid.includes(o) || queues.raid2.includes(o) || queues.pvp.includes(o)) ? 2 : 0; }
+const ncStr = v => { v = String(v || ''); return /^#[0-9a-fA-F]{6}$/.test(v) ? v.toLowerCase() : /^ng([1-9]|[1-4]\d|50)$/.test(v) ? v : ''; };   // 닉네임 색
+const pfOf = m => { m = (m && typeof m === 'object') ? m : {}; const ce = str(m.ce, 20); return { ce: /^c_[a-z0-9]{1,16}$/.test(ce) ? ce : 'c_basic', w: num(m.w, 0, 20, 0) | 0, cc: ccStr(m.cc), dv: m.dv ? 1 : 0, nc: ncStr(m.nc) }; };   // 프로필(이름표 카드·휠체어 외형)
 const invites = new Map();    // id -> {id, from, to, mode, info, at}
 const INV_MS = 30000;
 const INV_MODES = ['inf2', 'raid2', 'pvp'];
@@ -165,7 +167,7 @@ function sendJson(p, obj) {
 function drop(p) {
   if (!players.has(p.id)) return;
   players.delete(p.id);
-  if (p.fc) { if (byCode.get(p.fc) === p) { byCode.delete(p.fc); for (const q of players.values()) if (q.fc === p.fc) byCode.set(p.fc, q); } const kn = known.get(p.fc); if (kn) { kn.n = p.n; kn.lv = p.lv; kn.at = Date.now(); frDirty = true; } }
+  if (p.fc) { if (byCode.get(p.fc) === p) { byCode.delete(p.fc); for (const q of players.values()) if (q.fc === p.fc) byCode.set(p.fc, q); } const kn = known.get(p.fc); if (kn) { kn.n = p.n; kn.lv = p.lv; if (p.pf) kn.pf = p.pf; kn.at = Date.now(); frDirty = true; } }
   invClearOf(p);
   for (const k of [2, 4, 'raid', 'raid2', 'pvp']) { const qi = queues[k].indexOf(p); if (qi >= 0) queues[k].splice(qi, 1); }
   if (p.room) leaveRoom(p);
@@ -220,7 +222,7 @@ function parse(p) {
 
 const num = (v, lo, hi, d) => (typeof v === 'number' && isFinite(v)) ? Math.min(hi, Math.max(lo, v)) : d;
 const CC_IDS = ['red','orange','yellow','blue','purple','pink','lime','rb','yg','pkb','rainbow','bw','bkb','rkb','cycle'];
-for (let i = 1; i <= 20; i++) CC_IDS.push('g' + i);
+for (let i = 1; i <= 70; i++) CC_IDS.push('g' + i);
 const ccStr = v => (CC_IDS.indexOf(v) >= 0 ? v : '');
 const str = (v, n) => String(v == null ? '' : v).replace(/[\u0000-\u001f<>]/g, '').slice(0, n);
 
@@ -235,17 +237,17 @@ function onMessage(p, text) {
     const tk = str(m.tk, 40);
     if (tk.length >= 16) {
       if (p.fc && byCode.get(p.fc) === p) byCode.delete(p.fc);
-      p.fc = fcOf(tk); p.lv = num(m.lv, 1, 9999, 1) | 0 || p.lv;
+      p.fc = fcOf(tk); p.lv = num(m.lv, 1, 9999, 1) | 0 || p.lv; p.pf = pfOf(m.pf);
       const old = byCode.get(p.fc); if (old && old !== p) { sendJson(old, { t: 'fdup' }); }   // 같은 캐릭터를 다른 창에서 열면 새 창이 우선
-      byCode.set(p.fc, p); known.set(p.fc, { n: p.n, lv: p.lv, at: Date.now() }); frDirty = true;
+      byCode.set(p.fc, p); known.set(p.fc, { n: p.n, lv: p.lv, at: Date.now(), pf: p.pf }); frDirty = true;
       sendJson(p, { t: 'fid', c: p.fc });
       const box = mail.get(p.fc); if (box && box.length) { mail.delete(p.fc); frDirty = true; sendJson(p, { t: 'fm', l: box }); }
     }
   }
   else if (m.t === 'fl') {   // 내 친구 코드 목록 → 각 친구의 접속 상태를 돌려준다 (이 목록은 초대 검증에도 쓰인다)
     const L = Array.isArray(m.c) ? m.c.filter(c => typeof c === 'string' && FC_RE.test(c)).slice(0, 60) : [];
-    p.fl = new Set(L);
-    sendJson(p, { t: 'fs', l: L.map(c => { const o = byCode.get(c), k = known.get(c); return o ? [c, 1, o.n, o.lv, frStat(o)] : [c, 0, k ? k.n : '', k ? k.lv : 0, 0]; }) });
+    p.fl = new Set(L); if (m.pf) { p.pf = pfOf(m.pf); const kk = p.fc && known.get(p.fc); if (kk) kk.pf = p.pf; }
+    sendJson(p, { t: 'fs', l: L.map(c => { const o = byCode.get(c), k = known.get(c); return o ? [c, 1, o.n, o.lv, frStat(o), o.pf || null] : [c, 0, k ? k.n : '', k ? k.lv : 0, 0, k && k.pf || null]; }) });
   }
   else if (m.t === 'freq') {   // 친구 요청
     if (!p.fc) return;
@@ -309,7 +311,7 @@ function onMessage(p, text) {
   else if (m.t === 'pos') {
     p.x = num(m.x, 0, WORLD_W, p.x); p.y = num(m.y, 0, WORLD_H, p.y);
     p.f = m.f ? 1 : 0; p.w = num(m.w, 0, 20, 0) | 0; p.lv = num(m.lv, 1, 9999, 1) | 0;
-    p.ti = str(m.ti, 12); p.dv = m.dv ? 1 : 0; p.cc = ccStr(m.cc); p.v = true;
+    p.ti = str(m.ti, 12); p.dv = m.dv ? 1 : 0; p.cc = ccStr(m.cc); p.nc = ncStr(m.nc); p.v = true;
     if (m.n) p.n = str(m.n, 12) || p.n;
     lbRecord(p, p.lv, p.ti);
   }
@@ -437,7 +439,7 @@ setInterval(() => {
     if (!p.v) { sendJson(p, { t: 'state', p: [], n: vis.length, rd: rdOf(p) }); continue; }
     const list = vis.filter(o => o !== p && Math.hypot(o.x - p.x, o.y - p.y) < VIEW_R)
       .sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y)).slice(0, VIEW_MAX)
-      .map(o => ({ id: o.id, n: o.n, lv: o.lv, ti: o.ti, dv: o.dv ? 1 : 0, cc: o.cc || '', w: o.w, x: Math.round(o.x), y: Math.round(o.y), f: o.f }));
+      .map(o => ({ id: o.id, n: o.n, lv: o.lv, ti: o.ti, dv: o.dv ? 1 : 0, cc: o.cc || '', nc: o.nc || '', w: o.w, x: Math.round(o.x), y: Math.round(o.y), f: o.f }));
     sendJson(p, { t: 'state', p: list, n: vis.length, rd: rdOf(p) });
   }
 }, TICK_MS);
