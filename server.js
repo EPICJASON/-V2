@@ -91,6 +91,47 @@ const CHAT_MAX = 40;
 const players = new Map();    // id -> {sock, id, n, lv, ti, w, x, y, f, v, last, msgs, buf}
 let nextId = 1;
 
+// ---------- 친구: 친구 코드(WC-XXXXXX)는 클라이언트가 보관하는 비밀 토큰의 해시라서 서버가 따로 저장하지 않아도 항상 같은 값이고, 남이 위조할 수 없다.
+//   친구 목록 자체는 각자의 세이브에 저장된다. 서버는 ① 코드 → 접속자 연결 ② 오프라인일 때 전달할 우편함(요청/수락/삭제) ③ 초대 중계만 맡는다.
+//   초대는 '서로가 상대 코드를 친구 목록에 가지고 있을 때'만 가능(각자 주기적으로 보내는 목록으로 검증).
+const FC_AL = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const FC_RE = /^WC-[A-HJ-NP-Z2-9]{6}$/;
+const fcOf = tk => { const h = crypto.createHash('sha256').update('wcrpg-friend:' + tk).digest(); let s = 'WC-'; for (let i = 0; i < 6; i++) s += FC_AL[h[i] % 32]; return s; };
+const byCode = new Map();     // 코드 -> 접속 중인 player
+const known = new Map();      // 코드 -> {n, lv, at}  (한 번이라도 접속한 코드. 존재 확인 + 오프라인 친구 이름 표시용)
+const mail = new Map();       // 코드 -> [{k:'req'|'acc'|'del', c, n, lv, at}]
+const FR_FILE = path0().join(__dirname, 'friends.json');
+function path0() { return require('path'); }
+let frDirty = false;
+try { const d = JSON.parse(require('fs').readFileSync(FR_FILE, 'utf8')); for (const k in (d.known || {})) known.set(k, d.known[k]); for (const k in (d.mail || {})) mail.set(k, d.mail[k]); } catch (e) { /* 처음이면 없음 */ }
+function frSave() {
+  if (!frDirty) return; frDirty = false;
+  const now = Date.now(), WEEK = 7 * 864e5;
+  for (const [k, v] of known) if (now - v.at > 60 * 864e5 && !byCode.has(k)) known.delete(k);
+  for (const [k, a] of mail) { const b = a.filter(x => now - x.at < WEEK); if (b.length) mail.set(k, b); else mail.delete(k); }
+  const o = { known: Object.fromEntries(known), mail: Object.fromEntries(mail) };
+  try { require('fs').writeFile(FR_FILE, JSON.stringify(o), () => {}); } catch (e) { /* 무시 */ }
+}
+setInterval(frSave, 5000);
+function frMail(code, item) {   // 접속 중이면 바로, 아니면 우편함에 (최대 30개, 같은 종류·같은 사람 중복 제거)
+  item.at = Date.now();
+  const o = byCode.get(code);
+  if (o) { sendJson(o, { t: 'fm', l: [item] }); return 1; }
+  const a = (mail.get(code) || []).filter(x => !(x.k === item.k && x.c === item.c));
+  a.push(item); while (a.length > 30) a.shift();
+  mail.set(code, a); frDirty = true; return 0;
+}
+function frStat(o) { return o.room ? 1 : (queues[2].includes(o) || queues[4].includes(o) || queues.raid.includes(o) || queues.raid2.includes(o) || queues.pvp.includes(o)) ? 2 : 0; }
+const invites = new Map();    // id -> {id, from, to, mode, info, at}
+const INV_MS = 30000;
+const INV_MODES = ['inf2', 'raid2', 'pvp'];
+function invDrop(inv, why, notifyFrom, notifyTo) {
+  invites.delete(inv.id);
+  if (notifyFrom && players.has(inv.from.id)) sendJson(inv.from, { t: 'invr', id: inv.id, r: why });
+  if (notifyTo && players.has(inv.to.id)) sendJson(inv.to, { t: 'invx', id: inv.id });
+}
+function invClearOf(p) { for (const inv of [...invites.values()]) if (inv.from === p || inv.to === p) invDrop(inv, 'gone', inv.to === p, inv.from === p); }
+
 const fs = require('fs'), path = require('path');
 // 같은 폴더의 index.html(게임)이 있으면 주소 "/" 에서 함께 제공합니다. 이때 서버 주소는 자동으로 이 서버로 설정됩니다.
 const server = http.createServer((req, res) => {
@@ -124,6 +165,8 @@ function sendJson(p, obj) {
 function drop(p) {
   if (!players.has(p.id)) return;
   players.delete(p.id);
+  if (p.fc) { if (byCode.get(p.fc) === p) { byCode.delete(p.fc); for (const q of players.values()) if (q.fc === p.fc) byCode.set(p.fc, q); } const kn = known.get(p.fc); if (kn) { kn.n = p.n; kn.lv = p.lv; kn.at = Date.now(); frDirty = true; } }
+  invClearOf(p);
   for (const k of [2, 4, 'raid', 'raid2', 'pvp']) { const qi = queues[k].indexOf(p); if (qi >= 0) queues[k].splice(qi, 1); }
   if (p.room) leaveRoom(p);
   try { p.sock.destroy(); } catch (e) {}
@@ -186,7 +229,83 @@ function onMessage(p, text) {
   if (++p.msgs > 40) return;                    // 초당 40개 초과는 무시 (tick에서 0으로 리셋)
   let m; try { m = JSON.parse(text); } catch (e) { return; }
   if (!m || typeof m !== 'object') return;
-  if (m.t === 'join') { p.n = str(m.n, 12) || '손님'; if (m.lv) lbRecord(p, num(m.lv, 1, 9999, 1) | 0, str(m.ti, 12)); }
+  if (m.t === 'q2' || m.t === 'q4' || m.t === 'qp' || m.t === 'qr') for (const iv of [...invites.values()]) if (iv.from === p) invDrop(iv, 'cancel', false, true);   // 큐를 시작하면 보낸 초대는 취소
+  if (m.t === 'join') {
+    p.n = str(m.n, 12) || '손님'; if (m.lv) lbRecord(p, num(m.lv, 1, 9999, 1) | 0, str(m.ti, 12));
+    const tk = str(m.tk, 40);
+    if (tk.length >= 16) {
+      if (p.fc && byCode.get(p.fc) === p) byCode.delete(p.fc);
+      p.fc = fcOf(tk); p.lv = num(m.lv, 1, 9999, 1) | 0 || p.lv;
+      const old = byCode.get(p.fc); if (old && old !== p) { sendJson(old, { t: 'fdup' }); }   // 같은 캐릭터를 다른 창에서 열면 새 창이 우선
+      byCode.set(p.fc, p); known.set(p.fc, { n: p.n, lv: p.lv, at: Date.now() }); frDirty = true;
+      sendJson(p, { t: 'fid', c: p.fc });
+      const box = mail.get(p.fc); if (box && box.length) { mail.delete(p.fc); frDirty = true; sendJson(p, { t: 'fm', l: box }); }
+    }
+  }
+  else if (m.t === 'fl') {   // 내 친구 코드 목록 → 각 친구의 접속 상태를 돌려준다 (이 목록은 초대 검증에도 쓰인다)
+    const L = Array.isArray(m.c) ? m.c.filter(c => typeof c === 'string' && FC_RE.test(c)).slice(0, 60) : [];
+    p.fl = new Set(L);
+    sendJson(p, { t: 'fs', l: L.map(c => { const o = byCode.get(c), k = known.get(c); return o ? [c, 1, o.n, o.lv, frStat(o)] : [c, 0, k ? k.n : '', k ? k.lv : 0, 0]; }) });
+  }
+  else if (m.t === 'freq') {   // 친구 요청
+    if (!p.fc) return;
+    const c = str(m.to, 12).toUpperCase(), now = Date.now();
+    if (now - (p.frAt || 0) < 1500) { sendJson(p, { t: 'fres', ok: 0, r: 'fast' }); return; }
+    p.frAt = now; if (now - (p.frWin || 0) > 60000) { p.frWin = now; p.frCnt = 0; }
+    if (++p.frCnt > 8) { sendJson(p, { t: 'fres', ok: 0, r: 'fast' }); return; }
+    if (!FC_RE.test(c)) { sendJson(p, { t: 'fres', ok: 0, r: 'bad' }); return; }
+    if (c === p.fc) { sendJson(p, { t: 'fres', ok: 0, r: 'self' }); return; }
+    const kn = known.get(c);
+    if (!kn && !byCode.has(c)) { sendJson(p, { t: 'fres', ok: 0, r: 'nocode' }); return; }
+    frMail(c, { k: 'req', c: p.fc, n: p.n, lv: p.lv });
+    sendJson(p, { t: 'fres', ok: 1, c, n: byCode.get(c) ? byCode.get(c).n : kn.n, on: byCode.has(c) ? 1 : 0 });
+  }
+  else if (m.t === 'fans') {   // 요청 수락 → 요청 보낸 사람에게 '수락됨'을 전달
+    if (!p.fc) return; const c = str(m.to, 12).toUpperCase(); if (!FC_RE.test(c) || c === p.fc) return;
+    if (m.ok) frMail(c, { k: 'acc', c: p.fc, n: p.n, lv: p.lv });
+  }
+  else if (m.t === 'fdel') {   // 친구 삭제 → 상대 목록에서도 삭제
+    if (!p.fc) return; const c = str(m.to, 12).toUpperCase(); if (!FC_RE.test(c) || c === p.fc) return;
+    frMail(c, { k: 'del', c: p.fc, n: p.n, lv: p.lv });
+  }
+  else if (m.t === 'finv') {   // 초대 보내기
+    if (!p.fc) return;
+    const c = str(m.to, 12).toUpperCase(), mode = str(m.mode, 8), o = byCode.get(c);
+    if (INV_MODES.indexOf(mode) < 0) return;
+    if (!o || !FC_RE.test(c)) { sendJson(p, { t: 'invs', ok: 0, r: 'off' }); return; }
+    if (!(p.fl && p.fl.has(c) && o.fl && o.fl.has(p.fc))) { sendJson(p, { t: 'invs', ok: 0, r: 'nofr' }); return; }
+    if (p.room || o.room) { sendJson(p, { t: 'invs', ok: 0, r: 'busy' }); return; }
+    for (const iv of [...invites.values()]) if (iv.from === p) invDrop(iv, 'replaced', false, true);   // 보낸 초대는 한 번에 하나
+    const inv = { id: 'i' + (nextId++), from: p, to: o, mode, at: Date.now(), info: { n: str(m.n, 12) || p.n, lv: num(m.lv, 1, 9999, 1) | 0, w: num(m.w, 0, 20, 0) | 0, dv: m.dv ? 1 : 0, cc: ccStr(m.cc), dp: num(m.dp, 0, 1e7, 0) | 0 } };
+    invites.set(inv.id, inv);
+    sendJson(o, { t: 'inv', id: inv.id, c: p.fc, n: p.n, lv: p.lv, mode, ms: INV_MS });
+    sendJson(p, { t: 'invs', ok: 1, id: inv.id, n: o.n });
+  }
+  else if (m.t === 'icancel') { for (const iv of [...invites.values()]) if (iv.from === p) invDrop(iv, 'cancel', false, true); }
+  else if (m.t === 'idec') { const iv = invites.get(str(m.id, 12)); if (iv && iv.to === p) invDrop(iv, 'decline', true, false); }
+  else if (m.t === 'iacc') {   // 초대 수락 → 두 사람만의 방을 만든다
+    const iv = invites.get(str(m.id, 12));
+    if (!iv || iv.to !== p) { sendJson(p, { t: 'invr', id: str(m.id, 12), r: 'gone' }); return; }
+    const a = iv.from, now = Date.now();
+    if (!players.has(a.id) || a.room || p.room) { invDrop(iv, 'gone', true, true); return; }
+    if (iv.mode === 'raid2') {
+      const ca = cdLeft(a.n, now), cb = cdLeft(p.n, now);
+      if (ca > 0 || cb > 0) { invites.delete(iv.id); sendJson(a, { t: 'invr', id: iv.id, r: 'cool', s: Math.max(ca, cb), me: ca > 0 ? 1 : 0 }); sendJson(p, { t: 'invr', id: iv.id, r: 'cool', s: Math.max(ca, cb), me: cb > 0 ? 1 : 0 }); return; }
+    }
+    invites.delete(iv.id);
+    for (const o of [a, p]) { o.v = false; for (const k of [2, 4, 'raid', 'raid2', 'pvp']) { const i = queues[k].indexOf(o); if (i >= 0) queues[k].splice(i, 1); } }
+    a.qn = iv.info.n; a.qlv = iv.info.lv; a.qw = iv.info.w; a.qdv = iv.info.dv; a.qcc = iv.info.cc; a.qdp = iv.info.dp;
+    p.qn = str(m.n, 12) || p.n; p.qlv = num(m.lv, 1, 9999, 1) | 0; p.qw = num(m.w, 0, 20, 0) | 0; p.qdv = m.dv ? 1 : 0; p.qcc = ccStr(m.cc); p.qdp = num(m.dp, 0, 1e7, 0) | 0;
+    const ms = [a, p], pv = iv.mode === 'pvp', rd = iv.mode === 'raid2';
+    const room = { id: 'r' + (nextId++), members: ms, size: 2, pvp: pv };
+    if (rd) room.raid = true;
+    ms.forEach((q, i) => { q.room = room; q.idx = i; q.ended = false; });
+    ms.forEach((q, i) => {
+      const mates = ms.filter(o => o !== q).map(o => ({ i: o.idx, n: o.qn, lv: o.qlv, w: o.qw, dv: o.qdv, cc: o.qcc || '', dp: o.qdp || 0 }));
+      if (rd) sendJson(q, { t: 'match', raid: 1, wid: 0, role: i === 0 ? 'host' : 'guest', idx: i, size: 2, mates, inv: 1 });
+      else sendJson(q, { t: 'match', role: i === 0 ? 'host' : 'guest', idx: i, size: 2, pvp: pv ? 1 : 0, mates, n: mates[0].n, lv: mates[0].lv, w: mates[0].w, dv: mates[0].dv, cc: mates[0].cc, inv: 1 });
+    });
+  }
   else if (m.t === 'pos') {
     p.x = num(m.x, 0, WORLD_W, p.x); p.y = num(m.y, 0, WORLD_H, p.y);
     p.f = m.f ? 1 : 0; p.w = num(m.w, 0, 20, 0) | 0; p.lv = num(m.lv, 1, 9999, 1) | 0;
@@ -303,6 +422,7 @@ function leaveRoom(p, quiet) {
 setInterval(() => {
   const now = Date.now();
   for (const p of players.values()) { p.msgs = 0; if (now - p.last > IDLE_MS) drop(p); }
+  for (const iv of [...invites.values()]) if (now - iv.at > INV_MS + 2000) invDrop(iv, 'timeout', true, true);
   const vis = [...players.values()].filter(p => p.v);
   raidTick(now);
   const rinfo = raidInfo(now), rq = queues.raid, rq2 = queues.raid2, rqs = rq.length ? Math.max(0, Math.ceil((RAID_WAIT - (now - rq[0].qt)) / 1000)) : -1;
