@@ -249,6 +249,11 @@ function onMessage(p, text) {
     p.fl = new Set(L); if (m.pf) { p.pf = pfOf(m.pf); const kk = p.fc && known.get(p.fc); if (kk) kk.pf = p.pf; }
     sendJson(p, { t: 'fs', l: L.map(c => { const o = byCode.get(c), k = known.get(c); return o ? [c, 1, o.n, o.lv, frStat(o), o.pf || null] : [c, 0, k ? k.n : '', k ? k.lv : 0, 0, k && k.pf || null]; }) });
   }
+  else if (m.t === 'ol') {   // 지금 접속 중인 플레이어 목록 (친구 코드가 있는 사람만, 최대 100명)
+    if (!p.fc) return; const now = Date.now(); if (now - (p.olAt || 0) < 1500) return; p.olAt = now;
+    const L = []; for (const [c, o] of byCode) { if (c === p.fc) continue; L.push([c, o.n, o.lv, frStat(o), o.pf || null]); if (L.length >= 100) break; }
+    sendJson(p, { t: 'ols', l: L });
+  }
   else if (m.t === 'freq') {   // 친구 요청
     if (!p.fc) return;
     const c = str(m.to, 12).toUpperCase(), now = Date.now();
