@@ -63,7 +63,7 @@ function censor(t) {
   return t.replace(/#{4,}/g, '###');                                 // ### 가 연달아 붙으면 하나로
 }
 // ---------- 레이드: 시간 제한 없이 항상 열려 있음. 최대 4명 파티, 클리어하면 파티원 전원 10분간 재입장 불가.
-const RAID_WAIT = +process.env.RAID_WAIT_MS || 30000, RAID_MAXP = 4;
+const RAID_WAIT = +process.env.RAID_WAIT_MS || 30000, RAID_MAXP = 10, SQ_MAXP = 10;
 const RAID_COOL = +process.env.RAID_COOL_MS || 10 * 60e3;      // 클리어 후 재입장 대기 (닉네임 기준)
 const raidCd = new Map();                                      // 닉네임 -> 다시 입장 가능한 시각(ms)
 const cdLeft = (name, now) => Math.max(0, Math.ceil(((raidCd.get(name) || 0) - now) / 1000));
@@ -84,7 +84,13 @@ function shopOf(h) {
   return s;
 }
 function shopView(now) { const h = shopHour(now); return { h, it: shopOf(h).it, left: Math.max(1, Math.ceil((3600e3 - ((now + 9 * 3600e3) % 3600e3)) / 1000)) }; }
-function raidInfo() { return { open: true, wid: 0, sec: 0 }; }
+const RAID_ROT = 30 * 60 * 1000;   // 30분마다 레이드 보스가 무작위로 바뀐다 (0=흑화 종현이, 1=흑화한 산타[12월만])
+function raidInfo(now) {
+  now = now || Date.now();
+  const slot = Math.floor(now / RAID_ROT), pool = new Date(now + 9 * 3600000).getUTCMonth() === 11 ? 2 : 1;   // 한국시간 기준 12월
+  let h = (slot * 2654435761) >>> 0; h ^= h >>> 15; h = Math.imul(h, 2246822519) >>> 0; h ^= h >>> 13;
+  return { open: true, wid: h % pool, sec: Math.ceil(((slot + 1) * RAID_ROT - now) / 1000) };
+}
 const CHAT_CD = 3000;         // 채팅 후 3초간 다시 못 침
 const CHAT_MAX = 40;
 
@@ -121,7 +127,7 @@ function frMail(code, item) {   // 접속 중이면 바로, 아니면 우편함�
   a.push(item); while (a.length > 30) a.shift();
   mail.set(code, a); frDirty = true; return 0;
 }
-function frStat(o) { return o.room ? 1 : (queues[2].includes(o) || queues[4].includes(o) || queues.raid.includes(o) || queues.raid2.includes(o) || queues.pvp.includes(o)) ? 2 : 0; }
+function frStat(o) { return o.room ? 1 : (queues[10].includes(o) || queues.raid.includes(o) || queues.raid2.includes(o) || queues.pvp.includes(o)) ? 2 : 0; }
 const ncStr = v => { v = String(v || ''); return /^#[0-9a-fA-F]{6}$/.test(v) ? v.toLowerCase() : /^ng([1-9]|[1-4]\d|50)$/.test(v) ? v : ''; };   // 닉네임 색
 const pfOf = m => { m = (m && typeof m === 'object') ? m : {}; const ce = str(m.ce, 20); return { ce: /^c_[a-z0-9]{1,16}$/.test(ce) ? ce : 'c_basic', w: num(m.w, 0, 20, 0) | 0, cc: ccStr(m.cc), dv: m.dv ? 1 : 0, nc: ncStr(m.nc) }; };   // 프로필(이름표 카드·휠체어 외형)
 const invites = new Map();    // id -> {id, from, to, mode, info, at}
@@ -169,7 +175,7 @@ function drop(p) {
   players.delete(p.id);
   if (p.fc) { if (byCode.get(p.fc) === p) { byCode.delete(p.fc); for (const q of players.values()) if (q.fc === p.fc) byCode.set(p.fc, q); } const kn = known.get(p.fc); if (kn) { kn.n = p.n; kn.lv = p.lv; if (p.pf) kn.pf = p.pf; kn.at = Date.now(); frDirty = true; } }
   invClearOf(p);
-  for (const k of [2, 4, 'raid', 'raid2', 'pvp']) { const qi = queues[k].indexOf(p); if (qi >= 0) queues[k].splice(qi, 1); }
+  for (const k of [10, 'raid', 'raid2', 'pvp']) { const qi = queues[k].indexOf(p); if (qi >= 0) queues[k].splice(qi, 1); }
   if (p.room) leaveRoom(p);
   try { p.sock.destroy(); } catch (e) {}
 }
@@ -231,7 +237,7 @@ function onMessage(p, text) {
   if (++p.msgs > 40) return;                    // 초당 40개 초과는 무시 (tick에서 0으로 리셋)
   let m; try { m = JSON.parse(text); } catch (e) { return; }
   if (!m || typeof m !== 'object') return;
-  if (m.t === 'q2' || m.t === 'q4' || m.t === 'qp' || m.t === 'qr') for (const iv of [...invites.values()]) if (iv.from === p) invDrop(iv, 'cancel', false, true);   // 큐를 시작하면 보낸 초대는 취소
+  if (m.t === 'q10' || m.t === 'qp' || m.t === 'qr') for (const iv of [...invites.values()]) if (iv.from === p) invDrop(iv, 'cancel', false, true);   // 큐를 시작하면 보낸 초대는 취소
   if (m.t === 'join') {
     p.n = str(m.n, 12) || '손님'; if (m.lv) lbRecord(p, num(m.lv, 1, 9999, 1) | 0, str(m.ti, 12));
     const tk = str(m.tk, 40);
@@ -300,7 +306,7 @@ function onMessage(p, text) {
       if (ca > 0 || cb > 0) { invites.delete(iv.id); sendJson(a, { t: 'invr', id: iv.id, r: 'cool', s: Math.max(ca, cb), me: ca > 0 ? 1 : 0 }); sendJson(p, { t: 'invr', id: iv.id, r: 'cool', s: Math.max(ca, cb), me: cb > 0 ? 1 : 0 }); return; }
     }
     invites.delete(iv.id);
-    for (const o of [a, p]) { o.v = false; for (const k of [2, 4, 'raid', 'raid2', 'pvp']) { const i = queues[k].indexOf(o); if (i >= 0) queues[k].splice(i, 1); } }
+    for (const o of [a, p]) { o.v = false; for (const k of [10, 'raid', 'raid2', 'pvp']) { const i = queues[k].indexOf(o); if (i >= 0) queues[k].splice(i, 1); } }
     a.qn = iv.info.n; a.qlv = iv.info.lv; a.qw = iv.info.w; a.qdv = iv.info.dv; a.qcc = iv.info.cc; a.qdp = iv.info.dp;
     p.qn = str(m.n, 12) || p.n; p.qlv = num(m.lv, 1, 9999, 1) | 0; p.qw = num(m.w, 0, 20, 0) | 0; p.qdv = m.dv ? 1 : 0; p.qcc = ccStr(m.cc); p.qdp = num(m.dp, 0, 1e7, 0) | 0;
     const ms = [a, p], pv = iv.mode === 'pvp', rd = iv.mode === 'raid2';
@@ -309,7 +315,7 @@ function onMessage(p, text) {
     ms.forEach((q, i) => { q.room = room; q.idx = i; q.ended = false; });
     ms.forEach((q, i) => {
       const mates = ms.filter(o => o !== q).map(o => ({ i: o.idx, n: o.qn, lv: o.qlv, w: o.qw, dv: o.qdv, cc: o.qcc || '', dp: o.qdp || 0 }));
-      if (rd) sendJson(q, { t: 'match', raid: 1, wid: 0, role: i === 0 ? 'host' : 'guest', idx: i, size: 2, mates, inv: 1 });
+      if (rd) sendJson(q, { t: 'match', raid: 1, wid: raidInfo().wid, role: i === 0 ? 'host' : 'guest', idx: i, size: 2, mates, inv: 1 });
       else sendJson(q, { t: 'match', role: i === 0 ? 'host' : 'guest', idx: i, size: 2, pvp: pv ? 1 : 0, mates, n: mates[0].n, lv: mates[0].lv, w: mates[0].w, dv: mates[0].dv, cc: mates[0].cc, inv: 1 });
     });
   }
@@ -340,16 +346,16 @@ function onMessage(p, text) {
   }
   else if (m.t === 'lb') { p.lbOn = !!m.on; p.lbSent = null; }
   // ---- 무한 모드 2인큐 / 스쿼드(4인): 대기열에서 인원을 짝지어 주고, 방 안에서는 서로의 상태만 중계한다
-  else if (m.t === 'q2' || m.t === 'q4') {
+  else if (m.t === 'q10') {
     p.v = false; if (p.room) leaveRoom(p);
-    for (const k of [2, 4, 'raid', 'raid2', 'pvp']) { const i = queues[k].indexOf(p); if (i >= 0) queues[k].splice(i, 1); }
-    const sz = m.t === 'q4' ? 4 : 2; queues[sz].push(p);
+    for (const k of [10, 'raid', 'raid2', 'pvp']) { const i = queues[k].indexOf(p); if (i >= 0) queues[k].splice(i, 1); }
+    p.qt = Date.now(); queues[10].push(p);
     p.qn = str(m.n, 12) || p.n; p.qlv = num(m.lv, 1, 9999, 1) | 0; p.qw = num(m.w, 0, 20, 0) | 0; p.qdv = m.dv ? 1 : 0; p.qcc = ccStr(m.cc);
     matchUp();
   }
   else if (m.t === 'qp') {   // 결투(PvP 1:1) 대기열: 정확히 2명이 모이면 시작
     p.v = false; if (p.room) leaveRoom(p);
-    for (const k of [2, 4, 'raid', 'raid2', 'pvp']) { const i = queues[k].indexOf(p); if (i >= 0) queues[k].splice(i, 1); }
+    for (const k of [10, 'raid', 'raid2', 'pvp']) { const i = queues[k].indexOf(p); if (i >= 0) queues[k].splice(i, 1); }
     p.qn = str(m.n, 12) || p.n; p.qlv = num(m.lv, 1, 9999, 1) | 0; p.qw = num(m.w, 0, 20, 0) | 0; p.qdv = m.dv ? 1 : 0; p.qcc = ccStr(m.cc); p.qdp = num(m.dp, 0, 1e7, 0) | 0;
     queues.pvp.push(p); matchUp();
   }
@@ -358,11 +364,11 @@ function onMessage(p, text) {
     if (!info.open) { sendJson(p, { t: 'rdno', r: 'closed' }); return; }
     if (cdLeft(p.n, Date.now()) > 0) { sendJson(p, { t: 'rdno', r: 'cool', s: cdLeft(p.n, Date.now()) }); return; }
     p.v = false; if (p.room) leaveRoom(p);
-    for (const k of [2, 4, 'raid', 'raid2', 'pvp']) { const i = queues[k].indexOf(p); if (i >= 0) queues[k].splice(i, 1); }
+    for (const k of [10, 'raid', 'raid2', 'pvp']) { const i = queues[k].indexOf(p); if (i >= 0) queues[k].splice(i, 1); }
     p.qn = str(m.n, 12) || p.n; p.qlv = num(m.lv, 1, 9999, 1) | 0; p.qw = num(m.w, 0, 20, 0) | 0; p.qdv = m.dv ? 1 : 0; p.qcc = ccStr(m.cc); p.qt = Date.now();
     (m.sz === 2 ? queues.raid2 : queues.raid).push(p); raidTick(Date.now());
   }
-  else if (m.t === 'qcancel') { for (const k of [2, 4, 'raid', 'raid2', 'pvp']) { const i = queues[k].indexOf(p); if (i >= 0) queues[k].splice(i, 1); } }
+  else if (m.t === 'qcancel') { for (const k of [10, 'raid', 'raid2', 'pvp']) { const i = queues[k].indexOf(p); if (i >= 0) queues[k].splice(i, 1); } }
   else if (m.t === 'rpos' && p.room) {
     const out = { t: 'ppos', i: p.idx, x: num(m.x, 0, 6000, 0), y: num(m.y, 0, 4000, 0), f: m.f ? 1 : 0, hp: num(m.hp, 0, 1e9, 0) | 0, tm: num(m.tm, 0, 1e7, 0), dead: m.dead ? 1 : 0,
       a: num(m.a, 0, 3, 0) | 0, ak: num(m.ak, -7, 7, 0), wk: str(m.wk, 12), wr: num(m.wr, 0, 400, 0) | 0, al: cleanAl(m.al), st: cleanAl(m.st) };
@@ -386,12 +392,15 @@ function cleanAl(a) {
   return a.slice(0, 8).map(x => Array.isArray(x) ? x.slice(0, 12).map(v => typeof v === 'number' ? (isFinite(v) ? Math.round(v * 100) / 100 : 0) : str(v, 24)) : []).filter(x => x.length);
 }
 
-const queues = { 2: [], 4: [], raid: [], raid2: [], pvp: [] };
+const queues = { 10: [], raid: [], raid2: [], pvp: [] };
 function matchUp() {
-  for (const sz of [2, 4, 'pvp']) {
-    const q = queues[sz], pv = sz === 'pvp', n = pv ? 2 : sz;
+  const nowT = Date.now();
+  for (const sz of [10, 'pvp']) {
+    const q = queues[sz], pv = sz === 'pvp';
     for (let i = q.length - 1; i >= 0; i--) if (!players.has(q[i].id)) q.splice(i, 1);
-    while (q.length >= n) {
+    // 10인큐: 10명이 모이거나, 첫 대기자가 30초 기다렸고 2명 이상이면 시작
+    while (pv ? q.length >= 2 : (q.length >= SQ_MAXP || (q.length >= 2 && nowT - q[0].qt >= RAID_WAIT))) {
+      const n = pv ? 2 : Math.min(q.length, SQ_MAXP);
       const ms = q.splice(0, n), room = { id: 'r' + (nextId++), members: ms, size: n, pvp: pv };
       ms.forEach((p, i) => { p.room = room; p.idx = i; p.ended = false; });
       ms.forEach((p, i) => {
@@ -431,7 +440,7 @@ setInterval(() => {
   for (const p of players.values()) { p.msgs = 0; if (now - p.last > IDLE_MS) drop(p); }
   for (const iv of [...invites.values()]) if (now - iv.at > INV_MS + 2000) invDrop(iv, 'timeout', true, true);
   const vis = [...players.values()].filter(p => p.v);
-  raidTick(now);
+  raidTick(now); matchUp();
   const rinfo = raidInfo(now), rq = queues.raid, rq2 = queues.raid2, rqs = rq.length ? Math.max(0, Math.ceil((RAID_WAIT - (now - rq[0].qt)) / 1000)) : -1;
   const rdOf = p => ({ o: rinfo.open ? 1 : 0, s: rinfo.sec, w: rinfo.wid, q: rq.length, in: rq.indexOf(p) >= 0 || rq2.indexOf(p) >= 0 ? 1 : 0, q2: rq2.length, i2: rq2.indexOf(p) >= 0 ? 1 : 0, qs: rqs, al: 1, cd: cdLeft(p.n, now) });
   {
