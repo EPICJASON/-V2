@@ -87,9 +87,9 @@ function shopView(now) { const h = shopHour(now); return { h, it: shopOf(h).it, 
 const RAID_ROT = 30 * 60 * 1000;   // 30분마다 레이드 보스가 무작위로 바뀐다 (0=흑화 종현이, 1=흑화한 산타[12월만])
 function raidInfo(now) {
   now = now || Date.now();
-  const slot = Math.floor(now / RAID_ROT), pool = new Date(now + 9 * 3600000).getUTCMonth() === 11 ? 2 : 1;   // 한국시간 기준 12월
-  let h = (slot * 2654435761) >>> 0; h ^= h >>> 15; h = Math.imul(h, 2246822519) >>> 0; h ^= h >>> 13;
-  return { open: true, wid: h % pool, sec: Math.ceil(((slot + 1) * RAID_ROT - now) / 1000) };
+  const slot = Math.floor(now / RAID_ROT), pool = new Date(now + 9 * 3600000).getUTCMonth() === 11 ? [0, 1, 2, 3, 4] : [0, 2, 3, 4];   // 0 종현이 · 1 산타(12월) · 2 최강의 듀오 · 3 퓨전한 트리오 · 4 돌아온 구운 하이텍 고등학교
+  let h = (slot * 2654435761) >>> 0; h ^= h >>> 15; h = Math.imul(h, 2246822519) >>> 0; h = (h ^ (h >>> 13)) >>> 0;
+  return { open: true, wid: pool[h % pool.length], sec: Math.ceil(((slot + 1) * RAID_ROT - now) / 1000) };
 }
 const CHAT_CD = 3000;         // 채팅 후 3초간 다시 못 침
 const CHAT_MAX = 40;
@@ -140,6 +140,49 @@ function invDrop(inv, why, notifyFrom, notifyTo) {
 }
 function invClearOf(p) { for (const inv of [...invites.values()]) if (inv.from === p || inv.to === p) invDrop(inv, 'gone', inv.to === p, inv.from === p); }
 
+// ---- 거래: 서버는 중계/타이밍만 담당 (인벤토리는 클라이언트 세이브에 있음)
+const trades = new Map();
+const TR_REQ_MS = 30000, TR_CD_MS = 3000, TR_PREP_MS = 6000, TR_IDLE_MS = 10 * 60 * 1000;
+function trOther(t, p) { return t.a === p ? t.b : t.a; }
+function trSide(t, p) { return t.a === p ? 'a' : 'b'; }
+function trClear(t) { clearTimeout(t.tm); trades.delete(t.id); if (t.a.tr === t) t.a.tr = null; if (t.b.tr === t) t.b.tr = null; }
+function trEnd(t, r, notifyA, notifyB) { const was = t; trClear(t); if (notifyA !== false) sendJson(was.a, { t: 'tend', id: t.id, r }); if (notifyB !== false) sendJson(was.b, { t: 'tend', id: t.id, r }); }
+function trState(t) {
+  for (const p of [t.a, t.b]) {
+    const me = trSide(t, p), ot = me === 'a' ? 'b' : 'a';
+    sendJson(p, { t: 'tst', id: t.id, o: t.off[ot], ac: [t.acc[me] ? 1 : 0, t.acc[ot] ? 1 : 0], cd: t.cdAt ? Math.max(0, t.cdAt - Date.now()) : 0, ph: t.ph });
+  }
+}
+function trCleanMats(v) {
+  const o = {}; if (!v || typeof v !== 'object' || Array.isArray(v)) return o;
+  let n = 0;
+  for (const k of Object.keys(v)) { if (n >= 24) break; const nm = str(k, 24); if (!nm || nm === '__proto__' || nm === '레이드 티켓') continue; const q = Math.floor(num(v[k], 0, 1e7, 0)); if (q > 0) { o[nm] = q; n++; } }
+  return o;
+}
+function trCleanItem(x) {
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return null;
+  let j; try { j = JSON.stringify(x); } catch (e) { return null; }
+  if (!j || j.length > 4000) return null;
+  const o = JSON.parse(j); if (typeof o.name !== 'string') return null;
+  return o;
+}
+function trStartCd(t) {
+  t.cdAt = Date.now() + TR_CD_MS; clearTimeout(t.tm); t.tm = setTimeout(() => trPrep(t), TR_CD_MS); trState(t);
+}
+function trPrep(t) {
+  if (!trades.has(t.id) || !t.acc.a || !t.acc.b) return;
+  t.ph = 'prep'; t.cdAt = 0; t.ok = { a: 0, b: 0 };
+  clearTimeout(t.tm); t.tm = setTimeout(() => trBack(t, 'timeout'), TR_PREP_MS);
+  sendJson(t.a, { t: 'tprep', id: t.id }); sendJson(t.b, { t: 'tprep', id: t.id });
+}
+function trBack(t, r) { if (!trades.has(t.id)) return; trEnd(t, 'fail'); }
+function trClearOf(p) {
+  const t = p.tr; if (!t) return;
+  if (t.ph === 'req') { trEnd(t, 'gone', t.a !== p, t.b !== p); return; }
+  if (t.ph === 'prep') { const o = trOther(t, p); trClear(t); sendJson(o, { t: 'tend', id: t.id, r: 'fail' }); return; }
+  const o = trOther(t, p); trClear(t); sendJson(o, { t: 'tend', id: t.id, r: 'gone' });
+}
+
 const fs = require('fs'), path = require('path');
 // 같은 폴더의 index.html(게임)이 있으면 주소 "/" 에서 함께 제공합니다. 이때 서버 주소는 자동으로 이 서버로 설정됩니다.
 const server = http.createServer((req, res) => {
@@ -174,7 +217,7 @@ function drop(p) {
   if (!players.has(p.id)) return;
   players.delete(p.id);
   if (p.fc) { if (byCode.get(p.fc) === p) { byCode.delete(p.fc); for (const q of players.values()) if (q.fc === p.fc) byCode.set(p.fc, q); } const kn = known.get(p.fc); if (kn) { kn.n = p.n; kn.lv = p.lv; if (p.pf) kn.pf = p.pf; kn.at = Date.now(); frDirty = true; } }
-  invClearOf(p);
+  invClearOf(p); trClearOf(p);
   for (const k of [10, 'raid', 'raid2', 'pvp']) { const qi = queues[k].indexOf(p); if (qi >= 0) queues[k].splice(qi, 1); }
   if (p.room) leaveRoom(p);
   try { p.sock.destroy(); } catch (e) {}
@@ -281,13 +324,70 @@ function onMessage(p, text) {
     if (!p.fc) return; const c = str(m.to, 12).toUpperCase(); if (!FC_RE.test(c) || c === p.fc) return;
     frMail(c, { k: 'del', c: p.fc, n: p.n, lv: p.lv });
   }
+  else if (m.t === 'trq') {   // 거래 요청
+    if (!p.fc) return;
+    const c = str(m.to, 12).toUpperCase(), o = byCode.get(c);
+    if (!o || !FC_RE.test(c)) { sendJson(p, { t: 'trs', ok: 0, r: 'off' }); return; }
+    if (!(p.fl && p.fl.has(c) && o.fl && o.fl.has(p.fc))) { sendJson(p, { t: 'trs', ok: 0, r: 'nofr' }); return; }
+    if (p.room || o.room) { sendJson(p, { t: 'trs', ok: 0, r: 'busy' }); return; }
+    if (p.tr || o.tr) { sendJson(p, { t: 'trs', ok: 0, r: 'trbusy' }); return; }
+    const t = { id: 't' + (nextId++), a: p, b: o, ph: 'req', off: { a: { w: [], c: 0, m: {} }, b: { w: [], c: 0, m: {} } }, acc: { a: false, b: false }, cdAt: 0 };
+    p.tr = t; o.tr = t; trades.set(t.id, t);
+    t.tm = setTimeout(() => { if (trades.has(t.id) && t.ph === 'req') trEnd(t, 'timeout'); }, TR_REQ_MS);
+    sendJson(o, { t: 'trin', id: t.id, c: p.fc, n: p.n, lv: p.lv, ms: TR_REQ_MS });
+    sendJson(p, { t: 'trs', ok: 1, id: t.id, n: o.n });
+  }
+  else if (m.t === 'tra' || m.t === 'trd') {   // 수락/거절
+    const t = p.tr; if (!t || t.id !== str(m.id, 12) || t.ph !== 'req' || t.b !== p) return;
+    if (p.room || t.a.room) { trEnd(t, 'busy'); return; }
+    if (m.t === 'trd') { trEnd(t, 'decline'); return; }
+    t.ph = 'on'; clearTimeout(t.tm); t.tm = setTimeout(() => { if (trades.has(t.id) && t.ph === 'on') trEnd(t, 'idle'); }, TR_IDLE_MS);
+    sendJson(t.a, { t: 'tgo', id: t.id, c: t.b.fc, n: t.b.n, lv: t.b.lv }); sendJson(t.b, { t: 'tgo', id: t.id, c: t.a.fc, n: t.a.n, lv: t.a.lv });
+    trState(t);
+  }
+  else if (m.t === 'trcx') { const t = p.tr; if (t && t.ph === 'req' && t.a === p) trEnd(t, 'cancel'); }
+  else if (m.t === 'tof') {   // 내 제안 변경 (수락 중에는 변경 불가)
+    const t = p.tr; if (!t || t.ph !== 'on') return;
+    const me = trSide(t, p); if (t.acc[me]) { trState(t); return; }
+    const ws = []; for (const x of (Array.isArray(m.w) ? m.w.slice(0, 5) : [])) { const o = trCleanItem(x); if (o) ws.push(o); }
+    const no = { w: ws, c: Math.floor(num(m.c, 0, 1e9, 0)), m: trCleanMats(m.m) };
+    if (JSON.stringify(no) === JSON.stringify(t.off[me])) { trState(t); return; }   // 변화 없음 → 상대 수락 유지
+    t.off[me] = no;
+    t.acc.a = t.acc.b = false; t.cdAt = 0; clearTimeout(t.tm); t.tm = setTimeout(() => { if (trades.has(t.id) && t.ph === 'on') trEnd(t, 'idle'); }, TR_IDLE_MS);
+    trState(t);
+  }
+  else if (m.t === 'tac') {   // 수락
+    const t = p.tr; if (!t || t.ph !== 'on') return;
+    const me = trSide(t, p), ot = me === 'a' ? 'b' : 'a';
+    if (t.acc[me]) return;
+    const emp = o => !o.w.length && !o.c && !Object.keys(o.m).length;
+    if (emp(t.off[me]) && emp(t.off[ot])) { sendJson(p, { t: 'trs', ok: 0, r: 'empty' }); return; }
+    t.acc[me] = true;
+    if (t.acc.a && t.acc.b) trStartCd(t); else trState(t);
+  }
+  else if (m.t === 'tun') {   // 수락 취소 (3초 카운트다운 중에도 가능)
+    const t = p.tr; if (!t || t.ph !== 'on') return;
+    const me = trSide(t, p); if (!t.acc[me]) return;
+    t.acc[me] = false; t.cdAt = 0; clearTimeout(t.tm); t.tm = setTimeout(() => { if (trades.has(t.id) && t.ph === 'on') trEnd(t, 'idle'); }, TR_IDLE_MS);
+    trState(t);
+  }
+  else if (m.t === 'tex') { const t = p.tr; if (t && t.ph !== 'req' && t.ph !== 'prep') { const o = trOther(t, p); trClear(t); sendJson(o, { t: 'tend', id: t.id, r: 'left' }); sendJson(p, { t: 'tend', id: t.id, r: 'mine' }); } }
+  else if (m.t === 'tok' || m.t === 'tno') {   // 2단계 교환: 양쪽이 보증금(에스크로)을 잡았는지
+    const t = p.tr; if (!t || t.ph !== 'prep') return;
+    if (m.t === 'tno') { trBack(t, 'no'); return; }
+    t.ok[trSide(t, p)] = 1;
+    if (t.ok.a && t.ok.b) {
+      const a = t.a, b = t.b, oa = t.off.a, ob = t.off.b; trClear(t);
+      sendJson(a, { t: 'tfin', id: t.id, w: ob.w, c: ob.c, m: ob.m }); sendJson(b, { t: 'tfin', id: t.id, w: oa.w, c: oa.c, m: oa.m });
+    }
+  }
   else if (m.t === 'finv') {   // 초대 보내기
     if (!p.fc) return;
     const c = str(m.to, 12).toUpperCase(), mode = str(m.mode, 8), o = byCode.get(c);
     if (INV_MODES.indexOf(mode) < 0) return;
     if (!o || !FC_RE.test(c)) { sendJson(p, { t: 'invs', ok: 0, r: 'off' }); return; }
     if (!(p.fl && p.fl.has(c) && o.fl && o.fl.has(p.fc))) { sendJson(p, { t: 'invs', ok: 0, r: 'nofr' }); return; }
-    if (p.room || o.room) { sendJson(p, { t: 'invs', ok: 0, r: 'busy' }); return; }
+    if (p.room || o.room || p.tr || o.tr) { sendJson(p, { t: 'invs', ok: 0, r: 'busy' }); return; }
     for (const iv of [...invites.values()]) if (iv.from === p) invDrop(iv, 'replaced', false, true);   // 보낸 초대는 한 번에 하나
     const inv = { id: 'i' + (nextId++), from: p, to: o, mode, at: Date.now(), info: { n: str(m.n, 12) || p.n, lv: num(m.lv, 1, 9999, 1) | 0, w: num(m.w, 0, 20, 0) | 0, dv: m.dv ? 1 : 0, cc: ccStr(m.cc), dp: num(m.dp, 0, 1e7, 0) | 0 } };
     invites.set(inv.id, inv);
